@@ -27,47 +27,45 @@ L'objectif est de concevoir un produit dans lequel l'utilisateur peut définir s
 
 Le principe envisagé peut être résumé ainsi :
 
-```text
-          Données / fichiers initiaux
-                    │
-                    ▼
-           Assistance éventuelle
-                par l'IA
-                    │
-                    ▼
-          ┌───────────────────┐
-          │ Modèle en DRAFT   │
-          └─────────┬─────────┘
-                    │
-              règles validées
-                    ▼
-          ┌───────────────────┐
-          │ Moteur            │
-          │ déterministe      │
-          └─────────┬─────────┘
-                    │
-           ┌────────┴────────┐
-           │                 │
-     cas couvert        cas hors règles
-           │                 │
-           ▼                 ▼
-       décision          assistance IA
-    explicable et/ou           │
-     automatisable             ▼
-                         validation humaine
-                               │
-                               ▼
-                         connaissance métier
-                               │
-                       ┌───────┴────────┐
-                       │                │
-                       ▼                ▼
-                   Markdown       proposition de
-                                    nouvelle règle
-                                         │
-                                         ▼
-                                nouvelle version
-                                   du modèle
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart TB
+  data[Données et Fichiers initiaux]
+  ia{Assistance IA}
+  draft[Modèle en DRAFT]
+  deter{Moteur déterministe}
+  decision[Décision explicable/automatisable]
+  hv[Validation Humaine]
+  cm{Connaissance métier}
+  MD[Markdown]
+  NR[Nouvelle règle]
+  NV[Nouvelle Version du modèle]
+
+  subgraph Création du modèle
+    data --> ia --> draft
+  end
+  subgraph Utilisation du modèle
+    draft -- Règles validées --> deter
+    deter -- Cas couverts --> decision
+    deter -. Cas hors règles .-> ia 
+  end
+  ia -.-> hv
+  hv --> cm
+  cm --> MD
+  cm --> NR
+  NR --> NV
 ```
 
 L'IA peut ainsi intervenir au début et à la fin du processus, sans nécessairement intervenir dans le traitement courant des cas déjà maîtrisés.
@@ -152,17 +150,28 @@ Une modification du modèle ne devrait ainsi pas être jugée uniquement sur sa 
 
 Le cycle de vie cible d'un modèle est actuellement envisagé autour de quatre états :
 
-```text
-DRAFT
-  │
-  ▼
-TEST
-  │
-  ▼
-SURVEILLANCE
-  │
-  ▼
-AUTONOMIE
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+  draft[modèle en DRAFT - Brouillon]
+  test[modèle en TEST]
+  surveillance[modèle en SURVEILLANCE]
+  autonomie[modèle en AUTONOMIE]
+  draft --> test
+  test --> surveillance
+  surveillance --> autonomie
 ```
 
 Ces états restent à préciser au cours de la conception.
@@ -192,15 +201,28 @@ Chaque évolution du modèle devrait pouvoir être confrontée aux versions pré
 Le modèle intervient sur les données réelles, mais ses décisions sont encore observées ou validées.
 Cette étape permet notamment de comparer :
 
-```text
-décision du modèle
-        │
-        ▼
-résultat effectivement constaté
-        │
-   ┌────┴────┐
-   │         │
-confirmé   corrigé
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+  model[Décision du modèle]
+  observed[Résultat effectivement constaté]
+  confirmed[Confirmé]
+  corrected[Corrigé]
+  model --> observed
+  observed --> confirmed
+  observed --> corrected
 ```
 
 Ces corrections constituent une information essentielle pour déterminer la fiabilité réelle du modèle.
@@ -219,9 +241,22 @@ Concordia devra distinguer explicitement deux notions.
 
 La confiance est une information produite par un modèle ou un mécanisme de classement :
 
-```text
-MATCH
-confiance : 98 %
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+  match[Match] --> confiance[Confiance : 98pc]
 ```
 
 Elle indique ce que le mécanisme estime de sa propre conclusion.
@@ -243,14 +278,26 @@ Le passage d'un modèle vers davantage d'autonomie devrait donc être fondé pri
 
 La même logique devrait permettre une rétrogradation :
 
-```text
-AUTONOMIE
-     │
-     │ augmentation des corrections
-     │ dérive des données
-     │ comportement anormal
-     ▼
-SURVEILLANCE
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart TD
+  autonomie[AUTONOMIE]
+  surveillance[SURVEILLANCE]
+  autonomie -->|augmentation des corrections| surveillance
+  autonomie -->|dérive des données| surveillance
+  autonomie -->|comportement anormal| surveillance
 ```
 
 L'autonomie serait ainsi un état réversible.
@@ -342,19 +389,33 @@ REGUL
 
 Cette connaissance pourrait avoir plusieurs devenirs :
 
-```text
-       validation humaine
-               │
-               ▼
-        connaissance métier
-               │
-       ┌───────┼─────────┐
-       ▼       ▼         ▼
-   exception  pattern   règle candidate
-              observé        │
-                             ▼
-                       nouvelle version
-                          en DRAFT
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart TD
+  validation[validation humaine]
+  knowledge[connaissance métier]
+  exception[exception]
+  pattern[pattern observé]
+  candidate[règle candidate]
+  draft[nouvelle version en DRAFT]
+
+  validation --> knowledge
+  knowledge --> exception
+  knowledge --> pattern
+  knowledge --> candidate
+  candidate --> draft
 ```
 
 Une observation n'a donc pas vocation à devenir automatiquement une règle, elle peut rester simplement une connaissance utile au modèle.
@@ -363,24 +424,49 @@ Une observation n'a donc pas vocation à devenir automatiquement une règle, ell
 
 La cible pourrait ainsi être résumée par la boucle suivante :
 
-```text
-RÈGLE
-  ↓
-DÉCISION
-  ↓
-EXCEPTION
-  ↓
-ASSISTANCE ÉVENTUELLE PAR IA
-  ↓
-VALIDATION HUMAINE
-  ↓
-CONNAISSANCE
-  ↓
-RÈGLE CANDIDATE
-  ↓
-TESTS
-  ↓
-NOUVELLE VERSION DU MODÈLE
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+  regle[RÈGLE]
+  decision{DÉCISION}
+  valid(Cas validé)
+  ia[ASSISTANCE ÉVENTUELLE PAR IA]
+  validation[VALIDATION HUMAINE]
+  knowledge[CONNAISSANCE]
+  candidate[RÈGLE CANDIDATE]
+  tests[TESTS]
+  draft[NOUVELLE VERSION DU MODÈLE]
+
+  subgraph concor[Gestion Concordia]
+    direction TB
+    regle --> decision
+    decision -->|Déterminisme OK| valid
+  end
+  subgraph n_deter[Hors règles]
+    direction TB
+    ia --> validation
+    validation --> knowledge
+    validation --> candidate
+  end
+  subgraph new_model[Nouveau Modèle]
+    direction TB
+    tests --> draft
+  end
+  decision -->|Hors déterminisme| n_deter
+  n_deter -.-> new_model
+
 ```
 
 L'objectif n'est donc pas nécessairement de rendre l'IA progressivement plus autonome. Il est plutôt de :
@@ -439,16 +525,31 @@ L'objectif est d'éviter que toute la connaissance métier soit enfermée dans u
 
 Une décision déterministe devrait pouvoir être reliée à :
 
-```text
-modèle
-   ↓
-version
-   ↓
-règle
-   ↓
-données utilisées
-   ↓
-résultat
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+    model[Modèle]
+    version[Version]
+    rule[Règle]
+    data[Données utilisées]
+    result[Résultat]
+
+    model --> version
+    version --> rule
+    rule --> data
+    data --> result
 ```
 
 Une décision passée devrait idéalement rester explicable même après l'évolution ultérieure du modèle. Cela implique notamment de réfléchir à l'immutabilité des versions utilisées pour les décisions historiques.
@@ -457,23 +558,32 @@ Une décision passée devrait idéalement rester explicable même après l'évol
 
 L'indisponibilité d'un service IA ne devrait pas nécessairement bloquer les traitements déjà maîtrisés. Une cible possible serait :
 
-```text
-                     IA
-                      │
-             disponible ?
-              /          \
-            oui          non
-             │            │
-       exceptions     exceptions
-       assistées      mises en attente
-             │        ou traitées
-             │        humainement
-             │
-             └──────┐
-                    │
-                    ▼
-           moteur déterministe
-             reste disponible
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+  ia[IA]
+  available{Disponible ?}
+  assisted[Exceptions assistées]
+  ht[Traitement humain]
+  deterministic[Moteur déterministe]
+  
+  ia --> available
+  available -->|oui| assisted
+  available -->|non| ht
+  assisted --> deterministic
+  ht --> deterministic
 ```
 
 ## Principes envisagés
@@ -559,18 +669,39 @@ Ces métriques devront être précisées selon les cas d'usage. Un faux positif 
 
 Concordia est actuellement un projet en cours d'élaboration. Ce dépôt doit permettre de passer progressivement :
 
-```text
-idées
-  ↓
-modèle conceptuel
-  ↓
-spécifications
-  ↓
-tests
-  ↓
-prototypes
-  ↓
-implémentation
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+  idea[Idée]
+  model[Modèle conceptuel]
+  spec[Spécifications]
+  tests[Tests]
+  proto[Prototypes]
+  impl[Implémentation]
+
+  subgraph Création
+    direction TB
+    idea --> model
+    model --> spec
+    spec --> tests
+  end
+  subgraph Réalisation
+    direction TB
+    proto --> impl
+  end
+  Création --> Réalisation
 ```
 
 Le contenu de ce README décrit donc la direction actuellement envisagée, et non l'état fonctionnel du logiciel. En particulier :
