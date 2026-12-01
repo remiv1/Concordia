@@ -729,6 +729,74 @@ La connaissance acquise doit ensuite, lorsque cela est possible, pouvoir devenir
 
 En ce sens, le succès d'un modèle Concordia ne se mesurerait pas à la quantité d'IA qu'il utilise, mais à sa capacité à maîtriser son domaine de décision et à savoir reconnaître ce qui en sort.
 
+## Arborescence (au 01/12/2026)
+
+```text
+.
+├── docs
+│   ├── 00_DevelopLine.md
+│   ├── 01_Definitions.md
+│   ├── 02_Architecture.md
+│   └── interfaces
+│       ├── cli
+│       │   └── 10_cli.md
+│       └── gui
+│           └── 20_gui.md
+├── LICENSE
+├── pyrightconfig.json
+├── README.md
+├── src
+│   ├── cli
+│   │   └── __init__.py
+│   ├── core
+│   │   ├── api_ai
+│   │   │   ├── __init__.py
+│   │   │   ├── main.py
+│   │   │   └── start-ai.sh
+│   │   ├── api_conf
+│   │   │   ├── __init__.py
+│   │   │   ├── main.py
+│   │   │   └── start-conf.sh
+│   │   ├── api_core
+│   │   │   ├── __init__.py
+│   │   │   ├── main.py
+│   │   │   └── start-core.sh
+│   │   ├── api_input
+│   │   │   ├── __init__.py
+│   │   │   ├── main.py
+│   │   │   └── start-input.sh
+│   │   ├── api_output
+│   │   │   ├── __init__.py
+│   │   │   ├── main.py
+│   │   │   └── start-output.sh
+│   │   ├── conf
+│   │   │   ├── api.py
+│   │   │   └── __init__.py
+│   │   ├── containerfile.core
+│   │   ├── entrypoint.sh
+│   │   ├── exc
+│   │   │   ├── api.py
+│   │   │   └── __init__.py
+│   │   ├── pyproject.toml
+│   │   ├── requirements.txt
+│   │   ├── security
+│   │   │   ├── __init__.py
+│   │   │   └── main.py
+│   │   └── supervisor
+│   │       └── supervisord.conf
+│   └── ui
+│       ├── api_ui
+│       │   └── __init__.py
+│       └── containerfile.ui
+├── tests
+│   ├── cli
+│   └── core
+│       ├── conftest.py
+│       ├── test_conf.py
+│       └── test_health_routes.py
+└── TODO
+```
+
 ## **Avertissement**
 
 Ce README est un document préparatoire. Il décrit une vision produit et une cible d'architecture destinées à guider les premières expérimentations. L'existence d'une fonctionnalité dans ce document ne signifie pas qu'elle est actuellement implémentée.

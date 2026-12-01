@@ -1,0 +1,140 @@
+# CLI Interface
+
+L'interface CLI sera développée comme un composant à part. Cependant pour la structuration du projet, les contours seront écrits en amont de l'API. Cependant, la CLI ne sera qu'un client des API et interagira avec elles pour effectuer les différentes opérations prévues par le projet.
+
+## Contours des fonctionnalités de la CLI
+
+- nom: Concordia-CLI
+- commande: `concordia`
+- privilèges: utilisateur standard sauf configuration
+
+## Arborescence des commandes
+
+```tree
+concordia [--help|--version/-v]
+    │
+    ├── health [ai|config|core|input|output|all/none]
+    │
+    ├── config (sudo)
+    │    ├── cli
+    │    │    ├── show [--json]
+    │    │    ├── token <token_value>
+    │    │    ├── address --core <core_address> --cli <cli_address>
+    │    │    └── ports
+    │    │         ├── --core <core_port>
+    │    │         ├── --input <input_port>
+    │    │         ├── --output <output_port>
+    │    │         ├── --ia <ia_port>
+    │    │         └── --config <config_port>
+    │    │
+    │    └── instance
+    │         ├── template <output/path/> [--json|--yaml]
+    │         ├── show [--json|--yaml]
+    │         └── set <path/to/file.conf> [--dry-run]
+    │
+    ├── ports
+    │    ├── input <path/to/file.format> ... [--xlsx|--csv|--json]
+    │    └── output <path/to/file.format> --timeout <seconds> [--port <listening_port>]
+    │
+    ├── model
+    │    ├── template <output/path/> [--json|--yaml]
+    │    ├── ls
+    │    ├── get <model_id>
+    │    ├── archive <model_id>
+    │    ├── create <path/to/file.format> [--validate] [--dry-run]
+    │    └── update <input/path/file.format> [--dry-run]
+    │
+    └── run <model_id> <data> --output [file|database|stdout] [--json|--csv] [--port <listening_port>]
+```
+
+> _**Lors du run, `<data>` peut être soit `<input_uuid>,<input_uuid>` ou `<contractual_json>`.
+
+Cela pourrait ressembler à :
+
+```bash
+concordia run my_model_id "input_uuid1,input_uuid2" --output file --json
+concordia run my_model_id '{"source": {"left": [...], "right": [...]}}' --output database
+```
+
+Ainsi un pipeline complet pourrait ressembler à :
+
+```bash
+LEFT=$(concordia ports input invoices.xlsx --xlsx)
+RIGHT=$(concordia ports input payments.xlsx --xlsx)
+
+concordia ports output ./result.csv --timeout 30
+concordia run "$MODEL" "$LEFT,$RIGHT" --output file --csv
+```
+
+Conceptuellement, nous aurons le flux suivant :
+
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+    subgraph container[Conteneur Concordia]
+        direction TB
+        output[Output :39271]
+        host[Hôte :49271]
+        output -.-> |mapping| host
+    end
+    subgraph cli[Machine CLI]
+        direction TB
+        address[Adresse CLI :49271]
+        reconciliation[`reconciliation.csv`]
+        address -.-> |écoute locale| reconciliation
+    end
+    container --> cli
+```
+
+Avec le développement des **Connecteurs**, il sera alors possible d'avoir ce type de flux :
+
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    clusterBkg: "#ffffff"
+    clusterBorderColor: "#00b4c6"
+    clusterTextColor: "#05050505"
+    primaryColor: "#f5f5f5"
+    primaryTextColor: "#1b2a41"
+    primaryBorderColor: "#00b4c6"
+    secondaryColor: "#00b4c6"
+    lineColor: "#00b4c6"
+---
+flowchart LR
+    classDef invisible fill:none,stroke:none,color:transparent;
+    subgraph core[Core Concordia]
+        invis[" "]:::invisible
+        run[Run :39000]
+        ports(Ports :39271)
+        invis --> run
+        run --> ports
+    end
+    subgraph cli[Machine CLI]
+        address(Adresse CLI :49271)
+    end
+    subgraph connectors[Connecteurs]
+        connector([Connecteur :49271])
+        sql[(SQL)]
+        alchemy[(SQLAlchemy)]
+        connector --> sql
+        connector --> alchemy
+    end
+    db[(Base de donnees)]
+    core --> cli
+    cli --> connectors
+    connectors --> db
+```
