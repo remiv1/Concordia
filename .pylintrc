@@ -1,0 +1,2 @@
+[MASTER]
+init-hook='import sys; sys.path.insert(0, "src"); sys.path.insert(0, "src/core"); sys.path.insert(0, "src/cli"); sys.path.insert(0, "src/ui")'

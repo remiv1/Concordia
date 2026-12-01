@@ -1,0 +1,57 @@
+FROM python:3.14-slim AS base
+
+LABEL maintainer="rverschuur@audit-io.fr"
+LABEL org.opencontainers.image.title="Concordia Core"
+LABEL org.opencontainers.image.description="Concordia Core component"
+LABEL org.opencontainers.image.version="0.1.0"
+LABEL org.opencontainers.image.authors="rverschuur@audit-io.fr"
+LABEL org.opencontainers.image.licenses="GNU AGPL-3.0-or-later"
+LABEL org.opencontainers.image.source="https://github.com/remiv1/Concordia"
+LABEL org.opencontainers.image.url="https://github.com/remiv1/Concordia"
+LABEL org.opencontainers.image.documentation="https://github.com/remiv1/Concordia#readme"
+
+WORKDIR /opt/concordia
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    supervisor \
+    sqlite3 \
+    curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data /etc/concordia /opt/concordia
+
+ENV UVICORN_LOG_LEVEL="info"
+
+COPY ./requirements.txt /tmp/requirements.txt
+
+RUN pip install --upgrade pip \
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm -rf /tmp/requirements.txt \
+    && useradd \
+        --system \
+        --uid 1000 \
+        --user-group \
+        --create-home \
+        --home-dir /home/concordia \
+        -m concordia
+
+COPY ./api_ai /opt/concordia/api_ai
+COPY ./api_conf /opt/concordia/api_conf
+COPY ./api_core /opt/concordia/api_core
+COPY ./api_input /opt/concordia/api_input
+COPY ./api_output /opt/concordia/api_output
+COPY ./supervisor /opt/concordia/supervisor
+COPY ./security /opt/concordia/security
+COPY ./conf /opt/concordia/conf
+COPY ./exc /opt/concordia/exc
+
+RUN chown -R concordia:concordia /data /etc/concordia /opt/concordia /var/log
+
+
+COPY ./entrypoint.sh /opt/concordia/entrypoint.sh
+RUN chmod +x /opt/concordia/entrypoint.sh
+
+FROM base AS runtime
+
+USER concordia
+ENTRYPOINT ["sh", "/opt/concordia/entrypoint.sh"]
