@@ -13,10 +13,10 @@ La CLI est toujours en cours de développement et peut évoluer rapidement. L'é
 | Branche | Fonctionnalité | Status |
 | --- | --- | --- |
 | `health` | - | En cours |
-| `config.cli` | `show` | Non développé |
-| `config.cli` | `token` | Non développé |
-| `config.cli` | `address` | Non développé |
-| `config.cli` | `ports` | Non développé |
+| `config.cli` | `show` | OK |
+| `config.cli` | `token` | OK |
+| `config.cli` | `address` | En cours |
+| `config.cli` | `ports` | En cours |
 | `config.instance` | `template` | Non développé |
 | `config.instance` | `show` | Non développé |
 | `config.instance` | `set` | Non développé |
