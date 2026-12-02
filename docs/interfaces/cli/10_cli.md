@@ -1,4 +1,4 @@
-# CLI Interface
+# Client Line Interface (CLI)
 
 L'interface CLI sera développée comme un composant à part. Cependant pour la structuration du projet, les contours seront écrits en amont de l'API. Cependant, la CLI ne sera qu'un client des API et interagira avec elles pour effectuer les différentes opérations prévues par le projet.
 
@@ -13,13 +13,19 @@ L'interface CLI sera développée comme un composant à part. Cependant pour la 
 ```tree
 concordia [--help|--version/-v]
     │
-    ├── health [ai|config|core|input|output|all/none]
+    ├── health [ai|config|core|input|output]
     │
     ├── config (sudo)
     │    ├── cli
     │    │    ├── show [--json]
-    │    │    ├── token <token_value>
-    │    │    ├── address --core <core_address> --cli <cli_address>
+    │    │    ├── token
+    │    │    │    ├── stdr
+    │    │    │    └── cnfg
+    │    │    │
+    │    │    ├── address
+    │    │    │    ├── --core <core_address>
+    │    │    │    └── --cli <cli_address>
+    │    │    │
     │    │    └── ports
     │    │         ├── --core <core_port>
     │    │         ├── --input <input_port>

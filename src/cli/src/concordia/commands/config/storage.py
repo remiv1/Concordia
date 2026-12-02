@@ -1,0 +1,31 @@
+"""Gestion du stockage pour la CLI Concordia."""
+from __future__ import annotations
+
+from pathlib import Path
+import json
+from typing import Any
+
+from platformdirs import user_config_dir
+
+CONFIG_DIR = Path(user_config_dir("concordia-cli", "Concordia"))
+CONFIG_FILE = CONFIG_DIR / "config.json"
+DEFAULT_CONFIG_FILE = Path(__file__).with_name("default.json")
+
+def load_config() -> dict[str, Any]:
+    """Charge la configuration par défaut et les éventuels réglages enregistrés."""
+    config = json.loads(DEFAULT_CONFIG_FILE.read_text(encoding="utf-8"))
+
+    if CONFIG_FILE.exists():
+        saved_config = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        for section in ("addresses", "ports"):
+            config[section].update(saved_config.get(section, {}))
+
+    return config
+
+def save_config(config: dict[str, Any]) -> None:
+    """Enregistre la configuration locale."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(
+        json.dumps(config, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
