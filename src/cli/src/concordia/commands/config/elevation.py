@@ -23,7 +23,7 @@ def has_privileges() -> bool:
         shell32 = ctypes.CDLL("shell32.dll")
         return bool(shell32.IsUserAnAdmin())
     geteuid = getattr(os, "getuid", None)
-    return geteuid is not None and geteuid() == 0
+    return geteuid is not None and geteuid() == 0 # pylint: disable=E1102
 
 def elevate() -> None:
     """Élève les privilèges de l'utilisateur pour la CLI Concordia."""
@@ -43,7 +43,7 @@ def elevate() -> None:
         raise typer.Exit()
 
     original_context = [
-        f"CONCORDIA_ORIGINAL_UID={os.getuid()}",
+        f"CONCORDIA_ORIGINAL_UID={os.getuid()}", # pylint: disable=E1101 # type: ignore
         f"CONCORDIA_ORIGINAL_HOME={os.path.expanduser('~')}",
     ]
 

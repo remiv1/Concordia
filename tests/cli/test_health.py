@@ -44,7 +44,7 @@ def test_health_checks_selected_services(
         port: int,
     ) -> tuple[str, str, str]:
         calls.append((service, address, port))
-        return service, "OK", "Service opérationnel"
+        return service, "OK", "[green]Service opérationnel[/green]"
 
     monkeypatch.setattr(health_commands, "load_config", fake_load_config)
     monkeypatch.setattr(health_commands, "check_health", fake_check_health)
@@ -70,7 +70,7 @@ def test_health_checks_selected_services(
 @pytest.mark.parametrize(
     ("status_code", "expected"),
     [
-        (200, ("IA", "OK", "Service opérationnel")),
+        (200, ("IA", "OK", "[green]Service opérationnel[/green]")),
         (503, ("IA", "Erreur", "Code de statut: 503")),
     ],
 )
@@ -96,16 +96,16 @@ def test_check_health_reports_http_status(
     [
         (
             requests.ConnectionError("détail réseau verbeux"),
-            "Instance injoignable sur 127.0.0.1:39272. "
-            "Vérifiez qu'elle est démarrée et accessible.",
+            "[red]Instance injoignable sur 127.0.0.1:39272. "
+            "Vérifiez qu'elle est démarrée et accessible.[/red]",
         ),
         (
             requests.Timeout("délai réseau"),
-            "Délai dépassé en contactant l'instance sur 127.0.0.1:39272.",
+            "[red]Délai dépassé en contactant l'instance sur 127.0.0.1:39272.[/red]",
         ),
         (
             requests.RequestException("détail interne"),
-            "Échec de la requête health vers 127.0.0.1:39272.",
+            "[red]Échec de la requête health vers 127.0.0.1:39272.[/red]",
         ),
     ],
 )
