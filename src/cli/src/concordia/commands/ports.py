@@ -17,6 +17,18 @@ from .config.storage import load_config
 ports_app = typer.Typer(no_args_is_help=True, help="Envoi de données aux services Concordia")
 input_app = typer.Typer(no_args_is_help=True, help="Soumission d'un input")
 
+_HTTP_ERROR_MESSAGES = {
+    401: "Token standard invalide. Vérifiez qu'il correspond à CONCORDIA_BEARER_TOKEN du service input.", # pylint: disable=C0301
+    403: "Le token standard n'est pas autorisé à soumettre des inputs.",
+    404: "La route de soumission input est introuvable sur ce service.",
+    422: "Le service input a rejeté le fichier ou ses métadonnées (format ou contenu).",
+    429: "Le service input limite temporairement les soumissions. Réessayez plus tard.",
+    500: "Le service input a rencontré une erreur interne.",
+    502: "Le service input est momentanément indisponible (erreur de passerelle).",
+    503: "Le service input est momentanément indisponible.",
+    504: "Le service input n'a pas répondu à temps.",
+}
+
 
 def _exit_with_error(message: str) -> NoReturn:
     typer.echo(message, err=True)
@@ -32,7 +44,7 @@ def _resolve_format(selected_formats: tuple[tuple[str, bool], ...]) -> str:
     return selected[0]
 
 
-def _submit_input(
+def _submit_input( # pylint: disable=R0914
     file_path: Path,
     side: Literal["left", "right"],
     selected_formats: tuple[tuple[str, bool], ...],
@@ -76,8 +88,11 @@ def _submit_input(
     except requests.ConnectionError:
         _exit_with_error("Service input injoignable.")
     except requests.HTTPError as error:
-        status = error.response.status_code if error.response is not None else "inconnu"
-        _exit_with_error(f"Le service input a renvoyé le statut HTTP {status}.")
+        status = error.response.status_code if error.response is not None else None
+        if status is None:
+            _exit_with_error("Le service input a renvoyé une erreur HTTP de statut inconnu.")
+        message = _HTTP_ERROR_MESSAGES.get(status, "Erreur HTTP non détaillée.")
+        _exit_with_error(f"Le service input a renvoyé le statut HTTP {status}. {message}")
     except requests.RequestException:
         _exit_with_error("Échec de la requête vers le service input.")
 

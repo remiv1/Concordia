@@ -6,7 +6,7 @@ from typing import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 
-class Base(DeclarativeBase):
+class Base(DeclarativeBase): # pylint: disable=R0903
     """Classe de base pour les modèles SQLAlchemy."""
 
 engine = create_engine(

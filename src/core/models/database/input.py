@@ -5,7 +5,7 @@ from typing import Any
 from uuid import uuid4, UUID
 from datetime import datetime
 
-from sqlalchemy import String, CheckConstraint, DateTime, text
+from sqlalchemy import String, CheckConstraint, DateTime, Index, text
 from sqlalchemy.dialects.sqlite import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +21,7 @@ class Input(Base):
             f"side IN ({Side.as_sql_values()})",
             name="ck_side",
         ),
+        Index("uq_inputs_source_sha256", "source_sha256", unique=True),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -32,6 +33,11 @@ class Input(Base):
         String(5),
         nullable=False,
         comment="Côté de l'input.",
+    )
+    source_sha256: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="SHA-256 du fichier source.",
     )
     data: Mapped[JSONB] = mapped_column(
         JSONB,
@@ -55,9 +61,15 @@ class Input(Base):
         }
 
     @classmethod
-    def from_dataset(cls, dataset: Dataset, side: Side) -> 'Input':
+    def from_dataset(
+        cls,
+        dataset: Dataset,
+        side: Side,
+        source_sha256: str,
+    ) -> 'Input':
         """Crée une instance d'Input à partir des données importées."""
         return cls(
             side=side.value,
+            source_sha256=source_sha256,
             data=dataset,
         )

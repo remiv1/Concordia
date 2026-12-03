@@ -224,3 +224,48 @@ def test_input_command_reports_http_failure(
 
     assert result.exit_code == 1
     assert "statut HTTP 503" in result.output
+    assert "momentanément indisponible" in result.output
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_message"),
+    [
+        (401, "Token standard invalide"),
+        (403, "pas autorisé"),
+        (404, "route de soumission input est introuvable"),
+        (422, "rejeté le fichier ou ses métadonnées"),
+        (429, "limite temporairement les soumissions"),
+        (418, "Erreur HTTP non détaillée"),
+    ],
+)
+def test_input_command_reports_specific_http_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    expected_message: str,
+) -> None:
+    """Vérifie que les statuts HTTP courants disposent d'un message explicite."""
+    monkeypatch.setattr(
+        ports_commands,
+        "load_config",
+        lambda: {"addresses": {"core": "127.0.0.1"}, "ports": {"input": 39270}},
+    )
+    monkeypatch.setattr(
+        ports_commands,
+        "get_token",
+        Mock(return_value="standard-token"),
+    )
+
+    def fake_post(*_args: object, **_kwargs: object) -> requests.Response:
+        response = requests.Response()
+        response.status_code = status_code
+        return response
+
+    monkeypatch.setattr(ports_commands.requests, "post", fake_post)
+    result = runner.invoke(
+        app,
+        ["ports", "input", "left", str(FIXTURES_DIR / "input.json"), "--json"],
+    )
+
+    assert result.exit_code == 1
+    assert f"statut HTTP {status_code}" in result.output
+    assert expected_message in result.output

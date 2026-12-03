@@ -21,7 +21,7 @@ La CLI est toujours en cours de développement et peut évoluer rapidement. L'é
 | `config.instance` | `template` | Non développé |
 | `config.instance` | `show` | Non développé |
 | `config.instance` | `set` | Non développé |
-| `ports` | `input` | Non développé |
+| `ports` | `input` | OK |
 | `ports` | `output` | Non développé |
 | `model` | `template` | Non développé |
 | `model` | `ls` | Non développé |
