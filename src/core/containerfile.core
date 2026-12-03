@@ -40,10 +40,13 @@ COPY ./api_conf /opt/concordia/api_conf
 COPY ./api_core /opt/concordia/api_core
 COPY ./api_input /opt/concordia/api_input
 COPY ./api_output /opt/concordia/api_output
-COPY ./supervisor /opt/concordia/supervisor
-COPY ./security /opt/concordia/security
 COPY ./conf /opt/concordia/conf
 COPY ./exc /opt/concordia/exc
+COPY ./functions /opt/concordia/functions
+COPY ./models /opt/concordia/models
+COPY ./repositories /opt/concordia/repositories
+COPY ./security /opt/concordia/security
+COPY ./supervisor /opt/concordia/supervisor
 
 RUN chown -R concordia:concordia /data /etc/concordia /opt/concordia /var/log
 

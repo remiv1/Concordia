@@ -1,0 +1,123 @@
+"""Soumission de fichiers aux ports de service Concordia."""
+from __future__ import annotations
+
+from base64 import b64encode
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal, NoReturn
+from uuid import UUID
+
+import requests
+import typer
+from keyring.errors import NoKeyringError
+
+from .config.cli.token import KeyringAccessError, get_token
+from .config.storage import load_config
+
+ports_app = typer.Typer(no_args_is_help=True, help="Envoi de données aux services Concordia")
+input_app = typer.Typer(no_args_is_help=True, help="Soumission d'un input")
+
+
+def _exit_with_error(message: str) -> NoReturn:
+    typer.echo(message, err=True)
+    raise typer.Exit(code=1)
+
+
+def _resolve_format(selected_formats: tuple[tuple[str, bool], ...]) -> str:
+    selected = [format_file for format_file, enabled in selected_formats if enabled]
+    if len(selected) != 1:
+        raise typer.BadParameter(
+            "Indiquez une seule option de format : --xlsx, --csv ou --json."
+        )
+    return selected[0]
+
+
+def _submit_input(
+    file_path: Path,
+    side: Literal["left", "right"],
+    selected_formats: tuple[tuple[str, bool], ...],
+) -> None:
+    format_file = _resolve_format(selected_formats)
+    try:
+        file_data = file_path.read_bytes()
+    except OSError:
+        _exit_with_error(f"Impossible de lire le fichier : {file_path}")
+
+    try:
+        token = get_token("stdr")
+    except (KeyringAccessError, NoKeyringError):
+        _exit_with_error("Impossible d'accéder au token standard du trousseau.")
+    if not token:
+        _exit_with_error("Le token standard Concordia n'est pas configuré.")
+
+    config = load_config()
+    address = str(config["addresses"].get("core", "localhost"))
+    port = int(config["ports"]["input"])
+    url = f"http://{address}:{port}/input/submit" # NOSONAR
+    payload = {
+        "metadata": {
+            "side": side,
+            "format_file": format_file,
+            "source_sha256": sha256(file_data).hexdigest(),
+        },
+        "data": b64encode(file_data).decode("ascii"),
+    }
+
+    try:
+        response = requests.post(
+            url,
+            json=payload,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+        )
+        response.raise_for_status()
+    except requests.Timeout:
+        _exit_with_error("Délai dépassé lors de la soumission de l'input.")
+    except requests.ConnectionError:
+        _exit_with_error("Service input injoignable.")
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else "inconnu"
+        _exit_with_error(f"Le service input a renvoyé le statut HTTP {status}.")
+    except requests.RequestException:
+        _exit_with_error("Échec de la requête vers le service input.")
+
+    try:
+        response_data = response.json()
+        input_id = UUID(response_data["id"])
+    except (ValueError, KeyError, TypeError):
+        _exit_with_error("Réponse invalide du service input.")
+
+    typer.echo(str(input_id))
+
+
+@input_app.command("left")
+def submit_left(
+    file_path: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False),
+    xlsx: bool = typer.Option(False, "--xlsx", help="Interprète le fichier au format XLSX."),
+    csv: bool = typer.Option(False, "--csv", help="Interprète le fichier au format CSV."),
+    json_file: bool = typer.Option(False, "--json", help="Interprète le fichier au format JSON."),
+) -> None:
+    """Soumet un fichier comme input gauche."""
+    _submit_input(
+        file_path,
+        "left",
+        (("xlsx", xlsx), ("csv", csv), ("json", json_file)),
+    )
+
+
+@input_app.command("right")
+def submit_right(
+    file_path: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False),
+    xlsx: bool = typer.Option(False, "--xlsx", help="Interprète le fichier au format XLSX."),
+    csv: bool = typer.Option(False, "--csv", help="Interprète le fichier au format CSV."),
+    json_file: bool = typer.Option(False, "--json", help="Interprète le fichier au format JSON."),
+) -> None:
+    """Soumet un fichier comme input droit."""
+    _submit_input(
+        file_path,
+        "right",
+        (("xlsx", xlsx), ("csv", csv), ("json", json_file)),
+    )
+
+
+ports_app.add_typer(input_app, name="input")

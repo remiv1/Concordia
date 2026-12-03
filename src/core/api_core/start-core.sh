@@ -2,7 +2,10 @@
 set -eu
 
 python - <<'PY'
-# TODO Insérer l'initialisation de la base de données
+import models.database.input
+from conf.database import Base, engine
+
+Base.metadata.create_all(bind=engine)
 PY
 
 exec uvicorn api_core.main:get_app --host 0.0.0.0 --port 39000 --workers 4 --factory

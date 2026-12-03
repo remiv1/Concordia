@@ -40,7 +40,10 @@ concordia [--help|--version/-v]
     │         └── set <path/to/file.conf> [--dry-run]
     │
     ├── ports
-    │    ├── input <path/to/file.format> ... [--xlsx|--csv|--json]
+    │    ├── input
+    │    │    ├── left <path/to/file.format> [--xlsx|--csv|--json]
+    │    │    └── right <path/to/file.format> [--xlsx|--csv|--json]
+    │    │
     │    └── output <path/to/file.format> --timeout <seconds> [--port <listening_port>]
     │
     ├── model
@@ -68,12 +71,14 @@ concordia run my_model_id '{"source": {"left": [...], "right": [...]}}' --output
 Ainsi un pipeline complet pourrait ressembler à :
 
 ```bash
-LEFT=$(concordia ports input invoices.xlsx --xlsx)
-RIGHT=$(concordia ports input payments.xlsx --xlsx)
+LEFT=$(concordia ports input left invoices.xlsx --xlsx)
+RIGHT=$(concordia ports input right payments.xlsx --xlsx)
 
 concordia ports output ./result.csv --timeout 30
 concordia run "$MODEL" "$LEFT,$RIGHT" --output file --csv
 ```
+
+Le format d'un input doit être précisé avec exactement une option parmi `--xlsx`, `--csv` et `--json`; l'extension du fichier n'est pas utilisée. Un fichier peut donc être transmis sans extension. Les commandes `left` et `right` affichent uniquement l'identifiant de l'input en cas de succès.
 
 Conceptuellement, nous aurons le flux suivant :
 

@@ -9,16 +9,23 @@ de l'API, notamment les variables d'environnement requises.
 from __future__ import annotations
 
 import os
+from typing import Annotated
 
+from fastapi import Depends
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
 from exc import APIException
+
+from .database import get_session
 
 BEARER_TOKEN_ENV_VAR = "CONCORDIA_BEARER_TOKEN"
 BEARER_TOKEN_CONF_ENV_VAR = "CONCORDIA_CONF_BEARER_TOKEN"
 BEARER_TOKEN = os.getenv(BEARER_TOKEN_ENV_VAR, "")
 BEARER_TOKEN_CONF = os.getenv(BEARER_TOKEN_CONF_ENV_VAR, "")
 REQUIRED_ENVIRONMENT_VARIABLES = (BEARER_TOKEN_ENV_VAR, BEARER_TOKEN_CONF_ENV_VAR)
+
+SessionDep = Annotated[Session, Depends(get_session)]
 
 def get_min_len_token() -> int:
     """Récupère la longueur minimale du jeton à partir de la variable d'environnement.

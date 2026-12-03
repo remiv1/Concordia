@@ -1,4 +1,4 @@
-fastapi>=0.165.0
+-r src/core/requirements.txt
 keyring>=25.7.0
 platformdirs>=4.14.9,<5.0.0
 pyyaml>=6.0.4,<7.0.0

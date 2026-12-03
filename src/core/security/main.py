@@ -36,9 +36,9 @@ def verify_bearer_token(
         return
 
     if conf:
-        expected_token = os.getenv(BEARER_TOKEN_CONF_ENV_VAR, "")
+        expected_token = os.getenv(BEARER_TOKEN_CONF_ENV_VAR, None)
     else:
-        expected_token = os.getenv(BEARER_TOKEN_ENV_VAR, "")
+        expected_token = os.getenv(BEARER_TOKEN_ENV_VAR, None)
     if not expected_token:
         raise HTTPException(status_code=503, detail="Le jeton d'API n'est pas configuré")
     if (
