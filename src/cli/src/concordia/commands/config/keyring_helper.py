@@ -6,6 +6,7 @@ import os
 import sys
 
 import keyring
+from keyring.errors import PasswordDeleteError
 
 KEYRING_SERVICE_ENV = "CONCORDIA_KEYRING_SERVICE"
 DEFAULT_KEYRING_SERVICE = "concordia-cli"
@@ -33,6 +34,12 @@ def main() -> None:
         response = {
             "token": keyring.get_password(_keyring_service(), token_id)
         }
+    elif action == "delete":
+        try:
+            keyring.delete_password(_keyring_service(), token_id)
+        except PasswordDeleteError:
+            pass
+        response = {"ok": True}
     else:
         raise ValueError(f"Action de trousseau inconnue: {action}")
 

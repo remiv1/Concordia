@@ -29,3 +29,9 @@ def save_config(config: dict[str, Any]) -> None:
         json.dumps(config, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
+
+
+def reset_config() -> None:
+    """Réinitialise la configuration locale aux valeurs par défaut."""
+    config = json.loads(DEFAULT_CONFIG_FILE.read_text(encoding="utf-8"))
+    save_config(config)

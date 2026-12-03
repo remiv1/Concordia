@@ -1,0 +1,49 @@
+{
+    "version": "2.0.0",
+    "inputs": [
+        {
+            "id": "containerer",
+            "type": "pickString",
+            "description": "Conteneurizer",
+            "options": [
+                "podman",
+                "docker"
+            ],
+            "default": "podman"
+        }
+    ],
+    "tasks": [
+        {
+            "label": "Build Core",
+            "type": "shell",
+            "command": "${input:containerer}",
+            "args": [
+                "build",
+                "-f",
+                "${cwd}/src/core/containerfile.core",
+                "-t",
+                "ghcr.io/remiv1/concordia:pre",
+                "${cwd}/src/core/"
+            ]
+        },
+        {
+            "label": "Run Core",
+            "type": "shell",
+            "command": "${input:containerer}",
+            "args": [
+                "run",
+                "--rm",
+                "-d",
+                "-p",
+                "39000:39000",
+                "-p",
+                "39270-39273:39270-39273",
+                "--env-file",
+                "${cwd}/.env.example",
+                "--name",
+                "Concordia",
+                "ghcr.io/remiv1/concordia:pre"
+            ]
+        }
+    ]
+}

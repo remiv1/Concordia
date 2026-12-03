@@ -5,8 +5,9 @@
 """
 from __future__ import annotations
 
-import requests
+import json
 
+import requests
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -73,6 +74,11 @@ def health(
         "--output",
         help="Vérifie la santé du port de sortie",
     ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Affiche la sortie au format JSON"
+    )
 ) -> None:
     """Vérifie la santé des différents ports."""
     config = load_config()
@@ -96,5 +102,15 @@ def health(
         table.add_row(*check_health("Input", address, int(ports["input"])))
     if _output:
         table.add_row(*check_health("Output", address, int(ports["output"])))
+
+    if json_output:
+        console.print(json.dumps({
+            "IA": check_health("IA", address, int(ports["ia"])),
+            "Config": check_health("Config", address, int(ports["config"])),
+            "Core": check_health("Core", address, int(ports["core"])),
+            "Input": check_health("Input", address, int(ports["input"])),
+            "Output": check_health("Output", address, int(ports["output"])),
+        }, indent=2, ensure_ascii=False))
+        return
 
     console.print(table)

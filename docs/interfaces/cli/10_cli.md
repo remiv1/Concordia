@@ -18,6 +18,7 @@ concordia [--help|--version/-v]
     ├── config (sudo)
     │    ├── cli
     │    │    ├── show [--json]
+    │    │    ├── erase [--yes]
     │    │    ├── token
     │    │    │    ├── stdr
     │    │    │    └── cnfg
@@ -52,6 +53,8 @@ concordia [--help|--version/-v]
     │
     └── run <model_id> <data> --output [file|database|stdout] [--json|--csv] [--port <listening_port>]
 ```
+
+La commande `concordia config cli erase` restaure les valeurs par défaut de la configuration et supprime les tokens du trousseau utilisateur. Elle demande une confirmation, sauf avec `--yes`. Les ports configurables doivent être compris entre 1 et 65535 ; seules les options fournies sont modifiées.
 
 > _**Lors du run, `<data>` peut être soit `<input_uuid>,<input_uuid>` ou `<contractual_json>`.
 

@@ -15,8 +15,9 @@ La CLI est toujours en cours de développement et peut évoluer rapidement. L'é
 | `health` | - | En cours |
 | `config.cli` | `show` | OK |
 | `config.cli` | `token` | OK |
-| `config.cli` | `address` | En cours |
-| `config.cli` | `ports` | En cours |
+| `config.cli` | `erase` | OK |
+| `config.cli` | `address` | OK |
+| `config.cli` | `ports` | OK |
 | `config.instance` | `template` | Non développé |
 | `config.instance` | `show` | Non développé |
 | `config.instance` | `set` | Non développé |

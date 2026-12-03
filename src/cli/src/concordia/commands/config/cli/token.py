@@ -8,7 +8,7 @@ import sys
 from typing import Literal
 
 import keyring
-from keyring.errors import NoKeyringError
+from keyring.errors import NoKeyringError, PasswordDeleteError
 import typer
 
 from ..elevation import is_windows, is_macos
@@ -20,6 +20,30 @@ DEFAULT_KEYRING_SERVICE = "concordia-cli"
 
 def _keyring_service() -> str:
     return os.environ.get(KEYRING_SERVICE_ENV, DEFAULT_KEYRING_SERVICE)
+
+
+def _delete_keyring_password(token_id: TokenID) -> None:
+    try:
+        keyring.delete_password(_keyring_service(), token_id)
+    except PasswordDeleteError:
+        pass
+
+
+def _local_keyring_request(
+    action: str,
+    token_id: TokenID,
+    token: str | None,
+) -> str | None:
+    if action == "set":
+        if token is None:
+            raise ValueError("Le token est requis.")
+        keyring.set_password(_keyring_service(), token_id, token)
+        return None
+    if action == "delete":
+        _delete_keyring_password(token_id)
+        return None
+    return keyring.get_password(_keyring_service(), token_id)
+
 
 class KeyringAccessError(RuntimeError):
     """Signale que le trousseau n'a pas pu être utilisé"""
@@ -46,12 +70,7 @@ def _keyring_request(
     original_uid = os.environ.get("CONCORDIA_ORIGINAL_UID")
 
     if is_windows() or original_uid is None:
-        if action == "set":
-            if token is None:
-                raise ValueError("Le token est requis.")
-            keyring.set_password(_keyring_service(), token_id, token)
-            return None
-        return keyring.get_password(_keyring_service(), token_id)
+        return _local_keyring_request(action, token_id, token)
 
     if is_macos():
         raise RuntimeError(
@@ -108,6 +127,11 @@ def set_token(token: str, token_id: TokenID) -> None:
 def get_token(token_id: TokenID) -> str | None:
     """Récupère le token depuis le gestionnaire de clés."""
     return _keyring_request("get", token_id=token_id)
+
+
+def delete_token(token_id: TokenID) -> None:
+    """Supprime le token du gestionnaire de clés s'il existe."""
+    _keyring_request("delete", token_id=token_id)
 
 
 def _prompt_token(token_id: TokenID) -> None:
