@@ -14,7 +14,7 @@ Je le formaliserais ainsi :
 | 39272 | API IA | API ↔ IA |
 | 39273 | API Configuration protégée | Administration/configuration |
 
-### :39000 API Core contratuelle
+### :39000 API Core contractuelle
 
 Tout ce qui rentre ou sort via le contrat de l'API passe par ce port. Donc si les données sont passées parfaitement conformes à Concordia, elles ne passeront pas par le worker de prétraitement mais directement par l'API.
 

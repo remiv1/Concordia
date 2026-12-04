@@ -1,0 +1,68 @@
+model:
+  id: MOD-2611-BANK-ACCOUNT
+  name: "Modèle de conciliation des opérations bancaires"
+  description: |
+    Ce modèle  doit permettre de concilier les opérations bancaires
+    avec les opérations comptables.
+  version: "1.0.0"
+  status: DRAFT
+  archived: false
+  metadata:
+    manager: "Rémi Verschuur"
+    author: "Rémi Verschuur"
+    created_at: "2026-12-04"
+    updated_at: "2026-12-04"
+
+sources:
+  left:
+    name: "Banque"
+    description: "Opérations bancaires janvier-mai 2026"
+    fields:
+      - name: "operation_id"
+        type: "string"
+      - name: "booking_date"
+        type: "date"
+      - name: "value_date"
+        type: "date"
+      - name: "description"
+        type: "string"
+      - name: "amount"
+        type: "float"
+      - name: "currency"
+        type: "string"
+      - name: "counterparty"
+        type: "string"
+      - name: "reference"
+        type: "string"
+  right:
+    name: "Accounting"
+    description: "Opérations comptables janvier-mai 2026"
+    fields:
+      - name: "entry_id"
+        type: "string"
+      - name: "date"
+        type: "date"
+      - name: "journal"
+        type: "string"
+      - name: "account_code"
+        type: "integer"
+      - name: "description"
+        type: "string"
+      - name: "debit"
+        type: "float"
+      - name: "credit"
+        type: "float"
+      - name: "currency"
+        type: "string"
+      - name: "reference"
+        type: "string"
+
+transformations: []
+
+mapping:
+  - left: ""
+    right: ""
+
+rules: []
+tests: []
+decision_policy: {}

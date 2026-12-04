@@ -52,7 +52,7 @@ concordia [--help|--version/-v]
     │    ├── get <model_id>
     │    ├── archive <model_id>
     │    ├── create <path/to/file.format> [--validate] [--dry-run]
-    │    └── update <input/path/file.format> [--dry-run]
+    │    └── update <input/path/file.format> [--validate] [--dry-run]
     │
     └── run <model_id> <data> --output [file|database|stdout] [--json|--csv] [--port <listening_port>]
 ```
@@ -152,3 +152,41 @@ flowchart LR
     cli --> connectors
     connectors --> db
 ```
+
+## Gestion des modèles `concordia models update`
+
+model update applique le fichier fourni à la version explicitement désignée dans ce fichier. Si cette version existe et reste modifiable, elle est mise à jour. Si le numéro de version désigne une nouvelle version, Concordia crée cette version selon les règles de versionnement.
+
+- `model_id` identifie le modèle logique ;
+- `version` identifie une révision de ce modèle ;
+- Le fichier devient la description déclarative de l'état/version souhaité.
+
+## Validation des modèles avec `create` et `update`
+
+Deux options avec des responsabilités différentes sont disponibles pour la validation des modèles :
+
+- `--validate` pour la validation structurelle
+- `--dry-run` pour la validation métier sans persistance
+
+Pour faciliter la génération du fichier de modèles conformes, un template sera fourni à l'utilisateur via la commande `concordia models template` ([documentation](../../03_Models.md))
+
+### Option `--validate`
+
+Validation structurelle du document, sans exécution métier :
+
+- format YAML/JSON
+- structure attendue
+- champs obligatoires
+- types
+- valeurs syntaxiquement recevables
+- références structurelles
+
+### Option `--dry-run`
+
+Validation métier de l'opération sans persistance de ses effets :
+
+- possibilité d'effectuer l'opération demandée
+- cohérence avec l'état courant du modèle
+- contraintes de version
+- contraintes liées au statut
+- autres invariants métier
