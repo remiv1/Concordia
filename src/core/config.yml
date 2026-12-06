@@ -1,0 +1,6 @@
+personalized:
+  enabled: false
+  module: personalized
+  version: 0.0.1
+  author: Remi Verschuur
+  validated: true
