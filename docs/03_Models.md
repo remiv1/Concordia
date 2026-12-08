@@ -105,6 +105,20 @@ Les transformations anticipées sont de plusieurs ordres :
 | `cast` | any | type cible | "123" → 123 |
 | `personalized` | any | suivant fonction | suivant fonction |
 
+- `cast` : Convertit la valeur en un autre type numérique (ex: "123".cast(int) → 123)
+  - `str` : Chaîne de caractères
+  - `int` : Nombre entier
+    - `rounding` : Mode d'arrondi `TRUNCATE|CEILING|FLOOR`
+  - `float` : Nombre à virgule flottante
+  - `decimal` : Nombre décimal fini
+    - `precision` : Nombre de chiffres significatifs du nombre
+    - `scale` : Nombre de chiffres après la virgule du nombre
+    - `rounding` : Mode d'arrondi `TRUNCATE|CEILING|FLOOR`
+  - `date` : Date ou datetime en fonction du format spécifié
+    - `format` : Format de la date (ex: "%Y-%m-%d")
+
+> On ne garde volontairement que les trois modes d'arrondi `TRUNCATE|CEILING|FLOOR` pour les conversions numériques. Tout autre arrondi devra se faire via des fonctions personnalisées implémentées par l'administrateur.
+
 ### String
 
 Normalisations de base :
@@ -117,10 +131,23 @@ Normalisations de base :
 - `capitalize` : Met en majuscule la première lettre de la chaîne
 - `casefold` : Convertit la chaîne en minuscules de manière insensible à la casse
 - `replace` : Remplace une sous-chaîne par une autre (ex: "hello".replace("h", "H") → "Hello")
+  - `value` : La sous-chaîne à remplacer
+  - `old` : La sous-chaîne à remplacer
+  - `new` : La sous-chaîne de remplacement
 - `regex_replace` : Remplace les occurrences correspondant à une expression régulière par une autre (ex: "hello123".regex_replace("\d", "") → "hello")
+  - `value` : La chaîne sur laquelle appliquer l'expression régulière
+  - `pattern` : L'expression régulière à rechercher
+  - `replacement` : La chaîne de remplacement
 - `remove_prefix` : Supprime un préfixe donné de la chaîne (ex: "unhappy".remove_prefix("un") → "happy")
+  - `value` : La chaîne sur laquelle supprimer le préfixe
+  - `prefix` : Le préfixe à supprimer
 - `remove_suffix` : Supprime un suffixe donné de la chaîne (ex: "happiness".remove_suffix("ness") → "happi")
+  - `value` : La chaîne sur laquelle supprimer le suffixe
+  - `suffix` : Le suffixe à supprimer
 - `substring` : Extrait une sous-chaîne de la chaîne (ex: "hello".substring(1, 4) → "ell")
+  - `value` : La chaîne sur laquelle extraire la sous-chaîne
+  - `start` : L'index de début de la sous-chaîne
+  - `end` : L'index de fin de la sous-chaîne
 
 Fonctions spécifiques aux chaînes de caractères à implémenter :
 
@@ -132,16 +159,6 @@ Fonctions spécifiques aux chaînes de caractères à implémenter :
 
 Fonctions spécifiques aux nombres à implémenter :
 
-- `cast` : Convertit la valeur en un autre type numérique (ex: "123".cast(int) → 123)
-  - `str` : Chaîne de caractères
-  - `int` : Nombre entier
-  - `float` : Nombre à virgule flottante
-  - `decimal` : Nombre décimal fini
-    - `precision` : Nombre de chiffres significatifs du nombre
-    - `scale` : Nombre de chiffres après la virgule du nombre
-    - `rounding` : Mode d'arrondi `HALF_UP|HALF_DOWN|HALF_EVEN|TRUNCATE|CEILING|FLOOR`
-  - `date` : Date ou datetime en fonction du format spécifié
-    - `format` : Format de la date (ex: "%Y-%m-%d")
 - `abs` : Renvoie la valeur absolue de la valeur (ex: (-5).abs() → 5)
 - `negate` : Renvoie la valeur négative de la valeur (ex: 5.negate() → -5)
 - `clamp` : Limite la valeur à un intervalle donné (ex: 10.clamp(0, 5) → 5)
@@ -156,8 +173,14 @@ L'arrondi passe par un cast decimal avec les paramètres `precision`, `scale` et
 
 Fonctions spécifiques aux dates à implémenter :
 
-- `format` : Formate la date selon un certain format (ex: date.format("%Y-%m-%d") → "2024-06-05")
+- `formater` : Formate la date selon un certain format (ex: date.format("%Y-%m-%d") → "2024-06-05")
+  - `date` : La date à formater (ex: "2024-06-05")
+  - `format_str` : Le format de la date (ex: "%Y-%m-%d")
 - `add` : Ajoute, jours, mois ou années à la date (ex: date.add(days=5) → "2024-06-10")
+  - `date` : La date à laquelle ajouter des jours, mois ou années (ex: "2024-06-05")
+  - `days` : Le nombre de jours à ajouter (ex: 5)
+  - `months` : Le nombre de mois à ajouter (ex: 2)
+  - `years` : Le nombre d'années à ajouter (ex: 1)
 - `start_of_month` : Renvoie la date correspondant au premier jour du mois de la date (ex: date.start_of_month() → "2024-06-01")
 - `end_of_month` : Renvoie la date correspondant au dernier jour du mois de la date (ex: date.end_of_month() → "2024-06-30")
 
@@ -165,10 +188,10 @@ Fonctions spécifiques aux dates à implémenter :
 
 Fonctions spécifiques aux booléens à implémenter :
 
-- `not` : Renvoie la valeur opposée du booléen (ex: True.not() → False)
-- `and` : Renvoie le résultat de l'opération ET avec un autre booléen (ex: True.and(False) → False)
-- `or` : Renvoie le résultat de l'opération OU avec un autre booléen (ex: True.or(False) → True)
-- `xor` : Renvoie le résultat de l'opération OU exclusif avec un autre booléen (ex: True.xor(False) → True)
+- `not_` : Renvoie la valeur opposée du booléen (ex: True.not() → False)
+- `and_` : Renvoie le résultat de l'opération ET avec un autre booléen (ex: True.and(False) → False)
+- `or_` : Renvoie le résultat de l'opération OU avec un autre booléen (ex: True.or(False) → True)
+- `xor_` : Renvoie le résultat de l'opération OU exclusif avec un autre booléen (ex: True.xor(False) → True)
 
 ### Fonctions personnalisées
 
