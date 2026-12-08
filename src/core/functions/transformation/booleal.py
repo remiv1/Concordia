@@ -4,20 +4,25 @@ from __future__ import annotations
 class Booleal:
     """Classe de transformation des booléens."""
 
-    def not_(self, value: int | str | bool) -> bool:
+    def __init__(self, value: int | str | bool) -> None:
+        self.value = value
+
+    def not_(self) -> bool:
         """Renvoie la valeur opposée du booléen."""
         try:
+            value = self.value
             if isinstance(value, str):
                 value = value.lower() in ("true", "1", "yes")
             else:
                 value = bool(value)
         except ValueError as e:
-            raise ValueError(f"Impossible de convertir la valeur en booléen : {value}") from e
+            raise ValueError(f"Impossible de convertir la valeur en booléen : {self.value}") from e
         return not value
 
-    def and_(self, value: int | str | bool, other: int | str | bool) -> bool:
+    def and_(self, other: int | str | bool) -> bool:
         """Renvoie le résultat de l'opération ET avec un autre booléen."""
         try:
+            value = self.value
             if isinstance(value, str):
                 value = value.lower() in ("true", "1", "yes")
             else:
@@ -28,43 +33,43 @@ class Booleal:
                 other = bool(other)
         except ValueError as e:
             raise ValueError(
-                f"Impossible de convertir la valeur en booléen : {value}, {other}"
+                f"Impossible de convertir la valeur en booléen : {self.value}, {other}"
             ) from e
 
         return value and other
 
-    def or_(self, value: int | str | bool, other: int | str | bool) -> bool:
+    def or_(self, other: int | str | bool) -> bool:
         """Renvoie le résultat de l'opération OU avec un autre booléen."""
         try:
-            if isinstance(value, str):
-                value = value.lower() in ("true", "1", "yes")
+            if isinstance(self.value, str):
+                value = self.value.lower() in ("true", "1", "yes")
             else:
-                value = bool(value)
+                value = bool(self.value)
             if isinstance(other, str):
                 other = other.lower() in ("true", "1", "yes")
             else:
                 other = bool(other)
         except ValueError as e:
             raise ValueError(
-                f"Impossible de convertir la valeur en booléen : {value}, {other}"
+                f"Impossible de convertir la valeur en booléen : {self.value}, {other}"
             ) from e
 
         return value or other
 
-    def xor_(self, value: int | str | bool, other: int | str | bool) -> bool:
+    def xor_(self, other: int | str | bool) -> bool:
         """Renvoie le résultat de l'opération OU exclusif avec un autre booléen."""
         try:
-            if isinstance(value, str):
-                value = value.lower() in ("true", "1", "yes")
+            if isinstance(self.value, str):
+                value = self.value.lower() in ("true", "1", "yes")
             else:
-                value = bool(value)
+                value = bool(self.value)
             if isinstance(other, str):
                 other = other.lower() in ("true", "1", "yes")
             else:
                 other = bool(other)
         except ValueError as e:
             raise ValueError(
-                f"Impossible de convertir la valeur en booléen : {value}, {other}"
+                f"Impossible de convertir la valeur en booléen : {self.value}, {other}"
             ) from e
 
         return value != other

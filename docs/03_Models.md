@@ -107,6 +107,7 @@ Les transformations anticipées sont de plusieurs ordres :
 
 - `cast` : Convertit la valeur en un autre type numérique (ex: "123".cast(int) → 123)
   - `str` : Chaîne de caractères
+  - `bool`: Booléen
   - `int` : Nombre entier
     - `rounding` : Mode d'arrondi `TRUNCATE|CEILING|FLOOR`
   - `float` : Nombre à virgule flottante
@@ -188,10 +189,10 @@ Fonctions spécifiques aux dates à implémenter :
 
 Fonctions spécifiques aux booléens à implémenter :
 
-- `not_` : Renvoie la valeur opposée du booléen (ex: True.not() → False)
-- `and_` : Renvoie le résultat de l'opération ET avec un autre booléen (ex: True.and(False) → False)
-- `or_` : Renvoie le résultat de l'opération OU avec un autre booléen (ex: True.or(False) → True)
-- `xor_` : Renvoie le résultat de l'opération OU exclusif avec un autre booléen (ex: True.xor(False) → True)
+- `not` : Renvoie la valeur opposée du booléen (ex: True.not() → False)
+- `and` : Renvoie le résultat de l'opération ET avec un autre booléen (ex: True.and(False) → False)
+- `or` : Renvoie le résultat de l'opération OU avec un autre booléen (ex: True.or(False) → True)
+- `xor` : Renvoie le résultat de l'opération OU exclusif avec un autre booléen (ex: True.xor(False) → True)
 
 ### Fonctions personnalisées
 

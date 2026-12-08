@@ -7,13 +7,16 @@ from datetime import timedelta, datetime
 class Datal:
     """Classe de transformation des dates."""
 
-    def formater(self, date: str, format_str: str) -> str:
-        """Formate une date selon le format spécifié."""
-        return datetime.strptime(date, format_str).strftime(format_str)
+    def __init__(self, value: str) -> None:
+        self.value = value
 
-    def add(self, date: str, days: int = 0, months: int = 0, years: int = 0) -> str:
-        """Ajoute des jours, mois ou années à une date."""
-        dt = datetime.strptime(date, "%Y-%m-%d")
+    def formater(self, format_str: str) -> str:
+        """Formate la date selon le format spécifié."""
+        return datetime.strptime(self.value, format_str).strftime(format_str)
+
+    def add(self, days: int = 0, months: int = 0, years: int = 0) -> str:
+        """Ajoute des jours, mois ou années à la date."""
+        dt = datetime.strptime(self.value, "%Y-%m-%d")
         if years:
             dt = dt.replace(year=dt.year + years)
         if months:
@@ -25,15 +28,15 @@ class Datal:
             dt += timedelta(days=days)
         return dt.strftime("%Y-%m-%d")
 
-    def start_of_month(self, date: str) -> str:
+    def start_of_month(self) -> str:
         """Renvoie la date correspondant au premier jour du mois de la date."""
-        dt = datetime.strptime(date, "%Y-%m-%d")
+        dt = datetime.strptime(self.value, "%Y-%m-%d")
         dt = dt.replace(day=1)
         return dt.strftime("%Y-%m-%d")
 
-    def end_of_month(self, date: str) -> str:
+    def end_of_month(self) -> str:
         """Renvoie la date correspondant au dernier jour du mois de la date."""
-        dt = datetime.strptime(date, "%Y-%m-%d")
+        dt = datetime.strptime(self.value, "%Y-%m-%d")
         if dt.month == 12:
             dt = dt.replace(month=12, day=31)
         else:

@@ -6,71 +6,76 @@ import unicodedata
 
 class Stringal:
     """Classe regroupant les fonctions de transformation spécifiques aux chaînes de caractères."""
-    def strip(self, value: str) -> str:
+
+    def __init__(self, value: str) -> None:
+        """Initialise la classe Stringal."""
+        self.value = value
+
+    def strip(self) -> str:
         """Supprime les espaces en début et fin de chaîne."""
-        return value.strip()
+        return self.value.strip()
 
-    def lstrip(self, value: str) -> str:
+    def lstrip(self) -> str:
         """Supprime les espaces en début de chaîne."""
-        return value.lstrip()
+        return self.value.lstrip()
 
-    def rstrip(self, value: str) -> str:
+    def rstrip(self) -> str:
         """Supprime les espaces en fin de chaîne."""
-        return value.rstrip()
+        return self.value.rstrip()
 
-    def lower(self, value: str) -> str:
+    def lower(self) -> str:
         """Convertit la chaîne en minuscules."""
-        return value.lower()
+        return self.value.lower()
 
-    def upper(self, value: str) -> str:
+    def upper(self) -> str:
         """Convertit la chaîne en majuscules."""
-        return value.upper()
+        return self.value.upper()
 
-    def capitalize(self, value: str) -> str:
+    def capitalize(self) -> str:
         """Met en majuscule la première lettre de la chaîne."""
-        return value.capitalize()
+        return self.value.capitalize()
 
-    def casefold(self, value: str) -> str:
+    def casefold(self) -> str:
         """Convertit la chaîne en minuscules de manière insensible à la casse."""
-        return value.casefold()
+        return self.value.casefold()
 
-    def replace(self, value: str, old: str, new: str) -> str:
+    def replace(self, *, old: str, new: str) -> str:
         """Remplace une sous-chaîne par une autre."""
-        return value.replace(old, new)
+        return self.value.replace(old, new)
 
-    def regex_replace(self, value: str, pattern: str, replacement: str) -> str:
+    def regex_replace(self, *, pattern: str, replacement: str) -> str:
         """Remplace les occurrences correspondant à une expression régulière par une autre."""
-        return re.sub(pattern, replacement, value)
+        return re.sub(pattern, replacement, self.value)
 
-    def remove_prefix(self, value: str, prefix: str) -> str:
+    def remove_prefix(self, *, prefix: str) -> str:
         """Supprime un préfixe donné de la chaîne."""
-        if value.startswith(prefix):
-            return value[len(prefix):]
-        return value
+        if self.value.startswith(prefix):
+            return self.value[len(prefix):]
+        return self.value
 
-    def remove_suffix(self, value: str, suffix: str) -> str:
+    def remove_suffix(self, *, suffix: str) -> str:
         """Supprime un suffixe donné de la chaîne."""
-        if value.endswith(suffix):
-            return value[:-len(suffix)]
-        return value
+        if self.value.endswith(suffix):
+            return self.value[:-len(suffix)]
+        return self.value
 
-    def substring(self, value: str, start: int, end: int) -> str:
+    def substring(self, *, start: int, end: int) -> str:
         """Extrait une sous-chaîne de la chaîne."""
-        return value[start:end]
+        return self.value[start:end]
 
-    def normalize_whitespace(self, value: str) -> str:
+    def normalize_whitespace(self) -> str:
         """Remplace les séquences d'espaces par un seul espace et supprime les espaces
         en début et fin de chaîne.
         """
-        return re.sub(r'\s+', ' ', value).strip()
+        return re.sub(r'\s+', ' ', self.value).strip()
 
-    def remove_accents(self, value: str) -> str:
+    def remove_accents(self) -> str:
         """Supprime les accents des caractères de la chaîne."""
         return ''.join(
-            c for c in unicodedata.normalize('NFD', value)
+            c for c in unicodedata.normalize('NFD', self.value)
             if unicodedata.category(c) != 'Mn'
         )
 
-    def alphanumeric_only(self, value: str) -> str:
+    def alphanumeric_only(self) -> str:
         """Supprime tous les caractères non alphanumériques de la chaîne."""
-        return re.sub(r'[^a-zA-Z0-9]', '', value)
+        return re.sub(r'[^a-zA-Z0-9]', '', self.value)
