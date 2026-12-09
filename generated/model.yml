@@ -57,7 +57,50 @@ sources:
       - name: "reference"
         type: "string"
 
-transformations: []
+transformations:
+
+  - source: "right"
+    input: "amount" # avec input, value est implicite
+    pipeline:
+      - operation: "cast"
+        parameters: # value est ici implicite
+          target_type: "decimal"
+          precision: 7
+          scale: 2
+          rounding: "truncate"
+
+  - source: "left"
+    input: "description"
+    output: "description_normalized"
+    pipeline:
+      - operation: "strip"
+      - operation: "lower"
+      - operation: "remove_accents"
+      - operation: "replace"
+        parameters:
+          pattern: "[0-9]{1}"
+          replacement: "inf_10"
+
+  - source: "right"
+    inputs: # avec inputs, value et values doivent être explicitement définis
+      - "debit"
+      - "credit"
+    output: "amount_normalized"
+    pipeline:
+      - operation: "cast"
+        parameters:
+          values:
+            - "debit"
+            - "credit"
+          target_type: "decimal"
+          precision: 7
+          scale: 2
+          rounding: "truncate"
+
+      - operation: "subtract"
+        parameters:
+          value: "credit"
+          decrement: "debit"
 
 mapping:
   - left: ""

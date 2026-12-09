@@ -77,6 +77,8 @@ tests: []
 decision_policy: {}
 ```
 
+Pour les transformations, voir la syntaxe dans [la définition](#création-de-nouveaux-champs-par-calculs) ci-après
+
 Par la suite, une nouvelle fonctionnalité pourra être ajoutée pour permettre un chemin augmenté par l'IA pour générer un modèle complet à partir de simples indications textuelles via un fichier markdown ou un autre format textuel.
 
 Les 4 états possibles d'un modèle sont :
@@ -116,7 +118,7 @@ Les transformations anticipées sont de plusieurs ordres :
     - `scale` : Nombre de chiffres après la virgule du nombre
     - `rounding` : Mode d'arrondi `TRUNCATE|CEILING|FLOOR`
   - `date` : Date ou datetime en fonction du format spécifié
-    - `format` : Format de la date (ex: "%Y-%m-%d")
+    - `formater` : Format de la date (ex: "%Y-%m-%d")
 
 > On ne garde volontairement que les trois modes d'arrondi `TRUNCATE|CEILING|FLOOR` pour les conversions numériques. Tout autre arrondi devra se faire via des fonctions personnalisées implémentées par l'administrateur.
 
@@ -270,6 +272,47 @@ def execute_personalized(
 ### Création de nouveaux champs par calculs
 
 On devrait pouvoir calculer de nouveaux champs, mais avec soit `un champs` → `nouveau champs` basé sur une opération unitaire (Unary), soit `deux champs` → `nouveau champs` basé sur une opération binaire (N-ary).
+
+On utilisera une syntaxe différente dans le yaml pour le déterminer
+
+```yaml
+# Unaire in-place
+- source: right
+  input: supplier_name
+  pipeline:
+    - operation: strip
+    - operation: casefold
+
+# Unaire
+- source: right
+  input: supplier_name
+  output: supplier_name_normalized
+  pipeline:
+    - operation: strip # ici value est implicite
+    - operation: casefold
+
+# N-aire
+- source: right
+  inputs:  # ici on a un 's' à la fin de input
+    - credit
+    - debit
+  output: "amount_normalized"
+  pipeline:
+    - operation: "cast"
+      parameters:
+        values: # ici values indique l'application de l'opération à chacun
+          - "debit"
+          - "credit"
+        target_type: "decimal"
+        precision: 7
+        scale: 2
+        rounding: "truncate"
+
+    - operation: "subtract"
+      parameters:
+        value: "credit"
+        decrement: "debit"
+```
 
 #### Création Unary
 
