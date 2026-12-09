@@ -74,11 +74,11 @@ class General(Generic[T]):
         except (ValueError, TypeError) as exc:
             raise ValueError("Expression non autorisée") from exc
 
-    def default(self, default: T) -> T:
+    def default(self, *, default: T) -> T:
         """Retourne la valeur par défaut si elle est None."""
         return self.value if self.value is not None else default
 
-    def null_if(self, test: str) -> T | None:
+    def null_if(self, *, test: str) -> T | None:
         """Retourne None si la valeur correspond au test."""
         is_ok = self._evaluate_test(f"value {test}")
         return None if is_ok else self.value
@@ -87,6 +87,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[str],
         precision: None = None,
         scale: None = None,
@@ -96,6 +97,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[bool],
         precision: None = None,
         scale: None = None,
@@ -105,6 +107,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[int],
         precision: int | None = None,
         scale: None = None,
@@ -114,6 +117,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[float],
         precision: None = None,
         scale: None = None,
@@ -123,6 +127,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[Decimal],
         precision: int,
         scale: int,
@@ -132,6 +137,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[datetime],
         precision: None = None,
         scale: None = None,
@@ -141,6 +147,7 @@ class General(Generic[T]):
     @overload
     def cast(
         self,
+        *,
         target_type: type[date],
         precision: None = None,
         scale: None = None,
@@ -149,6 +156,7 @@ class General(Generic[T]):
     ) -> date:...
     def cast(
         self,
+        *,
         target_type: type[Any],
         precision: int | None = None,
         scale: int | None = None,
@@ -181,32 +189,75 @@ class General(Generic[T]):
         if target_type not in supported_types:
             raise TypeError(f"Type cible non pris en charge : {target_type}")
 
+        self._validate_cast_parameters(
+            target_type,
+            rounding,
+            precision,
+            scale,
+            format_,
+        )
+
+        if target_type is bool:
+            return self._cast_boolean(value)
+
         if target_type is int:
-            if precision is not None or scale is not None or format_ is not None:
-                raise ValueError("Paramètres incompatibles avec une conversion en int")
             return self._cast_integer(value, rounding)
 
         if target_type is Decimal:
-            if format_ is not None:
-                raise ValueError("format_ est incompatible avec une conversion en Decimal")
             return self._cast_decimal(value, precision, scale, rounding)
 
         if target_type in (date, datetime):
-            if rounding is not None or precision is not None or scale is not None:
-                raise ValueError(
-                    "Paramètres numériques incompatibles avec une conversion de date"
-                )
             return self._cast_date(value, target_type, format_)
 
-        if (
-            rounding is not None
-            or precision is not None
-            or scale is not None
-            or format_ is not None
-        ):
-            raise ValueError("Paramètres incompatibles avec le type cible")
-
         return self._cast_simple(value, target_type)
+
+    @staticmethod
+    def _validate_cast_parameters(
+        target_type: type[Any],
+        rounding: RoundingType | None,
+        precision: int | None,
+        scale: int | None,
+        format_: str | None,
+    ) -> None:
+        parameter_values = {
+            "rounding": rounding,
+            "precision": precision,
+            "scale": scale,
+            "format_": format_,
+        }
+        validation_rules: dict[type[Any], tuple[tuple[str, ...], str]] = {
+            bool: (
+                ("precision", "scale", "format_", "rounding"),
+                "Paramètres incompatibles avec une conversion en bool",
+            ),
+            int: (
+                ("format_",),
+                "format_ est incompatible avec une conversion en int",
+            ),
+            Decimal: (
+                ("format_",),
+                "format_ est incompatible avec une conversion en Decimal",
+            ),
+            date: (
+                ("rounding", "precision", "scale"),
+                "Paramètres numériques incompatibles avec une conversion de date",
+            ),
+            datetime: (
+                ("rounding", "precision", "scale"),
+                "Paramètres numériques incompatibles avec une conversion de date",
+            ),
+            str: (
+                ("rounding", "precision", "scale", "format_"),
+                "Paramètres incompatibles avec le type cible",
+            ),
+            float: (
+                ("rounding", "precision", "scale", "format_"),
+                "Paramètres incompatibles avec le type cible",
+            ),
+        }
+        parameters, message = validation_rules[target_type]
+        if any(parameter_values[name] is not None for name in parameters):
+            raise ValueError(message)
 
     @staticmethod
     def _cast_simple(value: T, target_type: type[Any]) -> Any:
@@ -223,6 +274,13 @@ class General(Generic[T]):
             raise ValueError(f"Impossible de caster la valeur en {target_type}") from exc
 
         raise TypeError(f"Type cible non pris en charge : {target_type}")
+
+    def _cast_boolean(self, value: T) -> bool:
+        if str(value).lower() in ("true", "1", "yes"):
+            return True
+        if str(value).lower() in ("false", "0", "no"):
+            return False
+        raise ValueError(f"Impossible de caster la valeur en bool : {value}")
 
     @staticmethod
     def _rounding_mode(rounding: RoundingType | None) -> str:

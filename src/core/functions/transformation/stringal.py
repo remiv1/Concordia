@@ -49,12 +49,16 @@ class Stringal:
 
     def remove_prefix(self, *, prefix: str) -> str:
         """Supprime un préfixe donné de la chaîne."""
+        if len(prefix) == 0:
+            return self.value
         if self.value.startswith(prefix):
             return self.value[len(prefix):]
         return self.value
 
     def remove_suffix(self, *, suffix: str) -> str:
         """Supprime un suffixe donné de la chaîne."""
+        if len(suffix) == 0:
+            return self.value
         if self.value.endswith(suffix):
             return self.value[:-len(suffix)]
         return self.value

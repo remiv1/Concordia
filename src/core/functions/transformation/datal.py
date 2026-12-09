@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta, datetime
+from calendar import monthrange
 
 
 class Datal:
@@ -22,12 +23,15 @@ class Datal:
         """Ajoute des jours, mois ou années à la date."""
         dt = datetime.strptime(self.value, "%Y-%m-%d")
         if years:
-            dt = dt.replace(year=dt.year + years)
+            day = min(dt.day, monthrange(dt.year + years, dt.month)[1])
+            dt = dt.replace(year=dt.year + years, day=day)
         if months:
             month = dt.month - 1 + months
             year = dt.year + month // 12
             month = month % 12 + 1
-            dt = dt.replace(year=year, month=month)
+            last_day = monthrange(year, month)[1]
+            day = min(dt.day, last_day)
+            dt = dt.replace(year=year, month=month, day=day)
         if days:
             dt += timedelta(days=days)
         return dt.strftime("%Y-%m-%d")

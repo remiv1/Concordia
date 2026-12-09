@@ -8,8 +8,8 @@ from functions.transformation.datal import Datal
 @pytest.mark.parametrize(
     "value, expected",
     [
-        ("2026-12-09", "2026-12-01"),
-        ("2024-01-01", "2024-01-01"),
+        pytest.param("2026-12-09", "2026-12-01", id="start of month for December"),
+        pytest.param("2024-01-01", "2024-01-01", id="start of month for January"),
     ],
 )
 def test_start_month(value: str, expected: str):
@@ -21,8 +21,8 @@ def test_start_month(value: str, expected: str):
 @pytest.mark.parametrize(
     "value, expected",
     [
-        ("2026-12-09", "2026-12-31"),
-        ("2024-01-01", "2024-01-31"),
+        pytest.param("2026-12-09", "2026-12-31", id="end of month for December"),
+        pytest.param("2024-01-01", "2024-01-31", id="end of month for January"),
     ],
 )
 def test_end_month(value: str, expected: str):
@@ -34,10 +34,12 @@ def test_end_month(value: str, expected: str):
 @pytest.mark.parametrize(
     "value, format_, expected",
     [
-        ("2026-12-09", "%Y-%m-%d", "2026-12-09"),
-        ("2024-01-01", "%Y-%m-%d", "2024-01-01"),
-        ("2023-07-15", "%d/%m/%y", "15/07/23"),
-        ("2022-11-05 15:32:03", "%B %d, %Y", "November 05, 2022"),
+        pytest.param("2026-12-09", "%Y-%m-%d", "2026-12-09", id="format Y-m-d for December"),
+        pytest.param("2024-01-01", "%Y-%m-%d", "2024-01-01", id="format Y-m-d for January"),
+        pytest.param("2023-07-15", "%d/%m/%y", "15/07/23", id="format d/m/y for July"),
+        pytest.param(
+            "2022-11-05 15:32:03", "%B %d, %Y", "November 05, 2022", id="format B d, Y for November"
+        ),
     ],
 )
 def test_formater(value: str, format_: str, expected: str):
@@ -45,3 +47,50 @@ def test_formater(value: str, format_: str, expected: str):
     datal = Datal(value)
     formater = getattr(datal, "formater")
     assert formater(format_) == expected
+
+@pytest.mark.parametrize(
+    "value, expected, params",
+    [
+        pytest.param(
+            "2026-06-01", "2027-01-01", {"months": 7}, id="add 7 months cross-years"
+        ),
+        pytest.param(
+            "2026-06-01", "2026-06-06", {"days": 5}, id="add 5 days"
+        ),
+        pytest.param(
+            "2026-06-01", "2026-08-01", {"months": 2}, id="add 2 months"
+        ),
+        pytest.param(
+            "2026-06-01", "2028-06-01", {"years": 2}, id="add 2 years"
+        ),
+        pytest.param(
+            "2026-05-31", "2026-06-30", {"months": 1}, id="add 1 month end-of-month"
+        ),
+        pytest.param(
+            "2024-01-31", "2024-02-29", {"months": 1}, id="add 1 month leap-year"
+        ),
+        pytest.param(
+            "2024-02-29", "2024-03-29", {"months": 1}, id="add 1 month from leap-day"
+        ),
+        pytest.param(
+            "2025-01-29", "2025-02-28", {"months": 1}, id="add 1 month non-leap-year"
+        ),
+        pytest.param(
+            "2026-06-01", "2029-01-03", {"years": 2, "months": 7, "days": 2}, id="add combination"
+        ),
+        pytest.param(
+            "2024-02-29", "2025-02-28", {"years": 1}, id="add 1 year from leap-day"
+        ),
+        pytest.param(
+            "2024-02-29", "2028-02-29", {"years": 4}, id="add 4 years from leap-day"
+        ),
+        pytest.param(
+            "2026-03-31", "2026-02-28", {"months": -1}, id="subtract 1 month"
+        )
+    ]
+)
+def test_add(value: str, expected: str, params: dict[str, int]):
+    """Test que la transformation add renvoie la date attendue après ajout."""
+    datal = Datal(value)
+    add = getattr(datal, "add")
+    assert add(**params) == expected
