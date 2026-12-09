@@ -85,43 +85,74 @@ class General(Generic[T]):
 
 
     @overload
-    def cast(self, target_type: type[str]) -> str:...
+    def cast(
+        self,
+        target_type: type[str],
+        precision: None = None,
+        scale: None = None,
+        rounding: None = None,
+        format_: None = None,
+    ) -> str:...
     @overload
-    def cast(self, target_type: type[bool]) -> bool:...
+    def cast(
+        self,
+        target_type: type[bool],
+        precision: None = None,
+        scale: None = None,
+        rounding: None = None,
+        format_: None = None,
+    ) -> bool:...
     @overload
     def cast(
         self,
         target_type: type[int],
-        *,
+        precision: int | None = None,
+        scale: None = None,
         rounding: RoundingType | None = None,
+        format_: None = None,
     ) -> int:...
     @overload
-    def cast(self, target_type: type[float]) -> float:...
+    def cast(
+        self,
+        target_type: type[float],
+        precision: None = None,
+        scale: None = None,
+        rounding: None = None,
+        format_: None = None,
+    ) -> float:...
     @overload
     def cast(
         self,
         target_type: type[Decimal],
-        *,
         precision: int,
         scale: int,
         rounding: RoundingType | None = None,
+        format_: None = None,
     ) -> Decimal:...
     @overload
     def cast(
         self,
         target_type: type[datetime],
-        *,
-        format_: str,
+        precision: None = None,
+        scale: None = None,
+        rounding: None = None,
+        format_: str = "%Y-%m-%dT%H:%M:%S",
     ) -> datetime:...
     @overload
-    def cast(self, target_type: type[date], *, format_: str) -> date:...
+    def cast(
+        self,
+        target_type: type[date],
+        precision: None = None,
+        scale: None = None,
+        rounding: None = None,
+        format_: str = "%Y-%m-%d",
+    ) -> date:...
     def cast(
         self,
         target_type: type[Any],
-        *,
-        rounding: RoundingType | None = None,
         precision: int | None = None,
         scale: int | None = None,
+        rounding: RoundingType | None = None,
         format_: str | None = None,
     ) -> Any:
         """Convertit la valeur en appliquant les paramètres du type cible."""

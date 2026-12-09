@@ -12,7 +12,11 @@ class Datal:
 
     def formater(self, format_str: str) -> str:
         """Formate la date selon le format spécifié."""
-        return datetime.strptime(self.value, format_str).strftime(format_str)
+        try:
+            dt = datetime.fromisoformat(self.value)
+        except ValueError:
+            dt = datetime.strptime(self.value, format_str)
+        return dt.strftime(format_str)
 
     def add(self, days: int = 0, months: int = 0, years: int = 0) -> str:
         """Ajoute des jours, mois ou années à la date."""

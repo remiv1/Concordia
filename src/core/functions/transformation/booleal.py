@@ -5,6 +5,11 @@ class Booleal:
     """Classe de transformation des booléens."""
 
     def __init__(self, value: int | str | bool) -> None:
+        if isinstance(value, str):
+            if value.lower() not in ("true", "1", "yes", "false", "0", "no"):
+                raise ValueError(f"Valeur booléenne non valide : {value}")
+        elif value not in (0, 1):
+            raise ValueError(f"Valeur booléenne non valide : {value}")
         self.value = value
 
     def not_(self) -> bool:
