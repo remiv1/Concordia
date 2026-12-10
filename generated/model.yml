@@ -103,9 +103,88 @@ transformations:
           decrement: "debit"
 
 mapping:
-  - left: ""
-    right: ""
+  - id: "date_from_value"
+    left: "value_date"
+    right: "date"
 
-rules: []
-tests: []
-decision_policy: {}
+  - id: "date_from_booking"
+    left: "booking_date"
+    right: "date"
+
+  - id: "description"
+    left: "description_normalized"
+    right: "description"
+
+  - id: "amount"
+    left: "amount"
+    right: "amount_normalized"
+  
+  - id: "currency"
+    left: "currency"
+    right: "currency"
+  
+  - id: "reference"
+    left: "reference"
+    right: "reference"
+  
+  - id: "counterparty"
+    left: "counterparty"
+    right: "description"
+
+rules:
+  - id: "value_date_tolerance"
+    mapping: "date_from_value"
+    operation: "date_tolerance"
+    parameters:
+      days: 3
+  
+  - id: "booking_date_tolerance"
+    mapping: "date_from_booking"
+    operation: "date_tolerance"
+    parameters:
+      days: 3
+  
+  - id: "description_similarity"
+    mapping: "description"
+    operation: "string_similarity"
+    parameters:
+      threshold: 0.85
+  
+  - id: "counterparty_in_description"
+    mapping: "counterparty"
+    operation: "contains"
+    personalized: true
+  
+  - id: "amount_match"
+    mapping: "amount"
+    operation: "numeric_less_or_equal"
+
+decision_policy:
+  rules:
+    - rules:
+        - "regle_A"
+        - "regle_B"
+        - "regle_C"
+      logic: "and"
+      stop: true
+      weight: 100
+    - rule: "regle_A"
+      weight: 45
+    - rule: "regle_B"
+      weight: 45
+      stop: true
+    - rule: "regle_C"
+      weight: 15
+    - rule: "regle_D"
+      weight: -35
+  thresholds:
+    match: 85
+    ambiguous: 65
+
+test_report:
+  enabled: true
+  metrics:
+    - decision_distribution
+    - deterministic_coverage
+    - rule_usage
+    - score_distribution
