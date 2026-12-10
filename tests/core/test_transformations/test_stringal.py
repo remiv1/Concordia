@@ -1,10 +1,11 @@
 """Tests for the string type transformation."""
 from __future__ import annotations
 
-import pytest
 import re
 
-from functions.transformation.stringal import Stringal
+import pytest
+
+from functions.transformation import StringalTransfo, get_class_and_method
 
 @pytest.mark.parametrize(
     "method, value, params, expected",
@@ -125,9 +126,12 @@ from functions.transformation.stringal import Stringal
 
 def test_stringal(method: str, value: str, params: dict[str, str | int], expected: str):
     """Test the Stringal transformations."""
-    assert getattr(Stringal(value), method)(**params) == expected
+    cls, method_name = get_class_and_method(method)
+    assert cls == StringalTransfo
+    assert method_name == method
+    assert getattr(StringalTransfo(value), method)(**params) == expected
 
 def test_regex_replace_raises_on_invalid_pattern():
     """Test that regex_replace rejects invalid patterns."""
     with pytest.raises(re.PatternError):
-        Stringal("hello world").regex_replace(pattern="[", replacement="")
+        StringalTransfo("hello world").regex_replace(pattern="[", replacement="")

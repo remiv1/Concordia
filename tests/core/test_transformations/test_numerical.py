@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from functions.transformation.numerical import Numerical
+from functions.transformation import NumericalTransfo, get_class_and_method
 
 @pytest.mark.parametrize(
     "method, value, params, expected",
@@ -26,7 +26,11 @@ def test_numerical(
     params: dict[str, int|float|Decimal],
     expected: int|float|Decimal):
     """Test de base pour la classe Numerical."""
-    num = Numerical(value)
+    cls, method_name = get_class_and_method(method)
+    assert cls == NumericalTransfo
+    assert method_name == method
+
+    num = NumericalTransfo(value)
     method_to_call = getattr(num, method)
     assert method_to_call(**params) == expected
 
@@ -78,7 +82,10 @@ def test_type(
     type_: type,
 ):
     """Test que la transformation type renvoie le type correct."""
-    numerical = Numerical(value)
+    cls, method_name = get_class_and_method(method)
+    assert cls == NumericalTransfo
+    assert method_name == method
+    numerical = NumericalTransfo(value)
     method_to_call = getattr(numerical, method)
     value = method_to_call(**params)
     assert isinstance(value, type_)
@@ -107,7 +114,10 @@ def test_type_error(
     error: type,
 ):
     """Test que la transformation lève une TypeError en cas de types incompatibles."""
-    numerical = Numerical(value)
+    cls, method_name = get_class_and_method(method)
+    assert cls == NumericalTransfo
+    assert method_name == method
+    numerical = NumericalTransfo(value)
     method_to_call = getattr(numerical, method)
     with pytest.raises(error):
         method_to_call(**params)

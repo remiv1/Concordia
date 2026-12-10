@@ -1,14 +1,61 @@
 """Module de transformation des données."""
 from __future__ import annotations
 
-from .booleal import Booleal
-from .datal import Datal
-from .numerical import Numerical
-from .stringal import Stringal
+from typing import cast
+
+from .general import General as GeneralTransfo
+from .booleal import Booleal as BoolealTransfo
+from .datal import Datal as DatalTransfo
+from .numerical import Numerical as NumericalTransfo
+from .stringal import Stringal as StringalTransfo
+
+MAPPER: dict[str, dict[str, object]] = {
+    "default": {"class": GeneralTransfo, "method": "default"},
+    "null_if": {"class": GeneralTransfo, "method": "null_if"},
+    "cast": {"class": GeneralTransfo, "method": "cast"},
+    "not": {"class": BoolealTransfo, "method": "not_"},
+    "and": {"class": BoolealTransfo, "method": "and_"},
+    "or": {"class": BoolealTransfo, "method": "or_"},
+    "xor": {"class": BoolealTransfo, "method": "xor_"},
+    "formater": {"class": DatalTransfo, "method": "formater"},
+    "date_add": {"class": DatalTransfo, "method": "add"},
+    "start_of_month": {"class": DatalTransfo, "method": "start_of_month"},
+    "end_of_month": {"class": DatalTransfo, "method": "end_of_month"},
+    "abs": {"class": NumericalTransfo, "method": "abs"},
+    "negate": {"class": NumericalTransfo, "method": "negate"},
+    "clamp": {"class": NumericalTransfo, "method": "clamp"},
+    "add": {"class": NumericalTransfo, "method": "add"},
+    "subtract": {"class": NumericalTransfo, "method": "subtract"},
+    "multiply": {"class": NumericalTransfo, "method": "multiply"},
+    "divide": {"class": NumericalTransfo, "method": "divide"},
+    "strip": {"class": StringalTransfo, "method": "strip"},
+    "lstrip": {"class": StringalTransfo, "method": "lstrip"},
+    "rstrip": {"class": StringalTransfo, "method": "rstrip"},
+    "lower": {"class": StringalTransfo, "method": "lower"},
+    "upper": {"class": StringalTransfo, "method": "upper"},
+    "capitalize": {"class": StringalTransfo, "method": "capitalize"},
+    "casefold": {"class": StringalTransfo, "method": "casefold"},
+    "replace": {"class": StringalTransfo, "method": "replace"},
+    "regex_replace": {"class": StringalTransfo, "method": "regex_replace"},
+    "remove_prefix": {"class": StringalTransfo, "method": "remove_prefix"},
+    "remove_suffix": {"class": StringalTransfo, "method": "remove_suffix"},
+    "substring": {"class": StringalTransfo, "method": "substring"},
+    "normalize_whitespace": {"class": StringalTransfo, "method": "normalize_whitespace"},
+    "remove_accents": {"class": StringalTransfo, "method": "remove_accents"},
+    "alphanumeric_only": {"class": StringalTransfo, "method": "alphanumeric_only"},
+}
+
+def get_class_and_method(methode_name: str) -> tuple[object, str]:
+    """Retourne la classe et la méthode correspondant à la méthode donnée."""
+    transformation = MAPPER[methode_name]
+    return transformation["class"], cast(str, transformation["method"])
 
 __all__ = [
-    "Booleal",
-    "Datal",
-    "Numerical",
-    "Stringal",
+    "GeneralTransfo",
+    "BoolealTransfo",
+    "DatalTransfo",
+    "NumericalTransfo",
+    "StringalTransfo",
+    "MAPPER",
+    "get_class_and_method",
 ]

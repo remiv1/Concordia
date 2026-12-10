@@ -7,7 +7,8 @@ from datetime import date, datetime
 
 import pytest
 
-from functions.transformation.general import General, RoundingType
+from functions.transformation import GeneralTransfo, get_class_and_method
+from functions.transformation.general import RoundingType
 
 @pytest.mark.parametrize(
     "method, value, kwargs, expected",
@@ -36,7 +37,11 @@ from functions.transformation.general import General, RoundingType
 )
 def test_general_transformations(method: str, value: Any, kwargs: dict[str, Any], expected: Any):
     """Test des transformations générales."""
-    general = General(value)
+    cls, meth = get_class_and_method(method)
+    assert cls == GeneralTransfo
+    assert meth == method
+
+    general = GeneralTransfo(value)
     result = getattr(general, method)(**kwargs)
     assert result == expected
 
@@ -51,7 +56,7 @@ def test_general_transformations(method: str, value: Any, kwargs: dict[str, Any]
 def test_null_if_rejects_unauthorized_expressions(test: str):
     """Test que null_if rejette les expressions non autorisées."""
     with pytest.raises(ValueError):
-        General(1).null_if(test=test)
+        GeneralTransfo(1).null_if(test=test)
 
 @pytest.mark.parametrize(
     "value, target_type, expected",
@@ -64,7 +69,7 @@ def test_null_if_rejects_unauthorized_expressions(test: str):
 )
 def test_cast_simple(value: Any, target_type: type, expected: Any):
     """Test la transformation cast simple."""
-    assert General(value).cast(target_type=target_type) == expected
+    assert GeneralTransfo(value).cast(target_type=target_type) == expected
 
 @pytest.mark.parametrize(
     "value, rounding, expected",
@@ -82,7 +87,7 @@ def test_cast_simple(value: Any, target_type: type, expected: Any):
 )
 def test_cast_integer(value: Any, rounding: RoundingType | None, expected: Any):
     """Test la transformation cast en entier avec différents modes d'arrondi."""
-    assert General(value).cast(
+    assert GeneralTransfo(value).cast(
         target_type=int,
         rounding=rounding,
     ) == expected
@@ -132,7 +137,7 @@ def test_cast_decimal(
     expected: Decimal,
 ):
     """Test la transformation cast en Decimal avec différents paramètres."""
-    assert General(value).cast(
+    assert GeneralTransfo(value).cast(
         target_type=Decimal,
         precision=precision,
         scale=scale,
@@ -152,7 +157,7 @@ def test_cast_decimal(
 def test_cast_decimal_rejects_invalid_precision_and_scale(precision: int | None, scale: int | None):
     """Test que la transformation cast en Decimal rejette les précisions et échelles invalides."""
     with pytest.raises(ValueError):
-        General("1.23").cast( # type: ignore
+        GeneralTransfo("1.23").cast( # type: ignore
             target_type=Decimal,
             precision=precision, # type: ignore
             scale=scale, # type: ignore
@@ -161,7 +166,7 @@ def test_cast_decimal_rejects_invalid_precision_and_scale(precision: int | None,
 def test_cast_decimal_rejects_precision_overflow():
     """Test que la transformation cast en Decimal rejette les valeurs dépassant la précision."""
     with pytest.raises(ValueError, match="dépasse la précision"):
-        General("1234.56").cast(
+        GeneralTransfo("1234.56").cast(
             target_type=Decimal,
             precision=5,
             scale=2,
@@ -188,7 +193,7 @@ def test_cast_decimal_rejects_precision_overflow():
 )
 def test_cast_date(value: str, target_type: type, format_: str, expected: date | datetime):
     """Test la transformation cast en date et datetime avec différents formats."""
-    assert General(value).cast(
+    assert GeneralTransfo(value).cast(
         target_type=target_type,
         format_=format_,
     ) == expected
@@ -210,15 +215,15 @@ def test_cast_date(value: str, target_type: type, format_: str, expected: date |
 def test_cast_rejects_incompatible_parameters(target_type: type, params: dict[str, Any]):
     """Test que la transformation cast rejette les paramètres incompatibles."""
     with pytest.raises(ValueError):
-        General("1").cast(target_type=target_type, **params)
+        GeneralTransfo("1").cast(target_type=target_type, **params)
 
 def test_cast_rejects_none():
     """Test que la transformation cast rejette une valeur None."""
     with pytest.raises(ValueError, match="valeur None"):
-        General(None).cast(target_type=str)
+        GeneralTransfo(None).cast(target_type=str)
 
 
 def test_cast_rejects_unsupported_target_type():
     """Test que la transformation cast rejette un type cible non pris en charge."""
     with pytest.raises(TypeError, match="Type cible non pris en charge"):
-        General("1").cast(target_type=list) # type: ignore
+        GeneralTransfo("1").cast(target_type=list) # type: ignore

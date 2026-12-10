@@ -177,7 +177,7 @@ Fonctions spécifiques aux dates à implémenter :
 - `formater` : Formate la date selon un certain format (ex: date.format("%Y-%m-%d") → "2024-06-05")
   - `date` : La date à formater (ex: "2024-06-05")
   - `format_str` : Le format de la date (ex: "%Y-%m-%d")
-- `add` : Ajoute, jours, mois ou années à la date (ex: date.add(days=5) → "2024-06-10")
+- `date_add` : Ajoute, jours, mois ou années à la date (ex: date.add(days=5) → "2024-06-10")
   - `date` : La date à laquelle ajouter des jours, mois ou années (ex: "2024-06-05")
   - `days` : Le nombre de jours à ajouter (ex: 5)
   - `months` : Le nombre de mois à ajouter (ex: 2)

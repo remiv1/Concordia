@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from functions.transformation.datal import Datal
+from functions.transformation import DatalTransfo, get_class_and_method
 
 @pytest.mark.parametrize(
     "value, expected",
@@ -14,9 +14,12 @@ from functions.transformation.datal import Datal
 )
 def test_start_month(value: str, expected: str):
     """Test que la transformation start_month renvoie le premier jour du mois."""
-    datal = Datal(value)
+    cls, method = get_class_and_method("start_of_month")
+    assert cls == DatalTransfo
+    datal = DatalTransfo(value)
     start_of_month = getattr(datal, "start_of_month")
     assert start_of_month() == expected
+    assert method == "start_of_month"
 
 @pytest.mark.parametrize(
     "value, expected",
@@ -27,9 +30,12 @@ def test_start_month(value: str, expected: str):
 )
 def test_end_month(value: str, expected: str):
     """Test que la transformation end_month renvoie le dernier jour du mois."""
-    datal = Datal(value)
+    cls, method = get_class_and_method("end_of_month")
+    assert cls == DatalTransfo
+    datal = DatalTransfo(value)
     end_of_month = getattr(datal, "end_of_month")
     assert end_of_month() == expected
+    assert method == "end_of_month"
 
 @pytest.mark.parametrize(
     "value, format_, expected",
@@ -43,8 +49,11 @@ def test_end_month(value: str, expected: str):
     ],
 )
 def test_formater(value: str, format_: str, expected: str):
-    """Test que la transformation formater renvoie le premier jour du mois."""
-    datal = Datal(value)
+    """Test que la transformation formater renvoie la date formatée correctement."""
+    cls, method = get_class_and_method("formater")
+    assert cls == DatalTransfo
+    assert method == "formater"
+    datal = DatalTransfo(value)
     formater = getattr(datal, "formater")
     assert formater(format_) == expected
 
@@ -91,6 +100,9 @@ def test_formater(value: str, format_: str, expected: str):
 )
 def test_add(value: str, expected: str, params: dict[str, int]):
     """Test que la transformation add renvoie la date attendue après ajout."""
-    datal = Datal(value)
+    cls, method = get_class_and_method("date_add")
+    assert cls == DatalTransfo
+    assert method == "add"
+    datal = DatalTransfo(value)
     add = getattr(datal, "add")
     assert add(**params) == expected

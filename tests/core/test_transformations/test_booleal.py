@@ -1,35 +1,41 @@
 """Test de transformations booleennes pour le module core."""
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
-from functions.transformation.booleal import Booleal
+from functions.transformation import BoolealTransfo, get_class_and_method
 
 @pytest.mark.parametrize(
     "methode, param, value, expected",
     [
-        pytest.param("not_", (), True, False, id="not True"),
-        pytest.param("not_", (), False, True, id="not False"),
-        pytest.param("and_", (True,), True, True, id="True and True"),
-        pytest.param("and_", (True,), False, False, id="True and False"),
-        pytest.param("and_", (False,), True, False, id="False and True"),
-        pytest.param("and_", (False,), False, False, id="False and False"),
-        pytest.param('or_', (True,), True, True, id="True or True"),
-        pytest.param('or_', (True,), False, True, id="True or False"),
-        pytest.param('or_', (False,), True, True, id="False or True"),
-        pytest.param('or_', (False,), False, False, id="False or False"),
-        pytest.param("xor_", (True,), True, False, id="True xor True"),
-        pytest.param("xor_", (True,), False, True, id="True xor False"),
-        pytest.param("xor_", (False,), True, True, id="False xor True"),
-        pytest.param("xor_", (False,), False, False, id="False xor False"),
+        pytest.param("not", (), True, False, id="not True"),
+        pytest.param("not", (), False, True, id="not False"),
+        pytest.param("and", (True,), True, True, id="True and True"),
+        pytest.param("and", (True,), False, False, id="True and False"),
+        pytest.param("and", (False,), True, False, id="False and True"),
+        pytest.param("and", (False,), False, False, id="False and False"),
+        pytest.param('or', (True,), True, True, id="True or True"),
+        pytest.param('or', (True,), False, True, id="True or False"),
+        pytest.param('or', (False,), True, True, id="False or True"),
+        pytest.param('or', (False,), False, False, id="False or False"),
+        pytest.param("xor", (True,), True, False, id="True xor True"),
+        pytest.param("xor", (True,), False, True, id="True xor False"),
+        pytest.param("xor", (False,), True, True, id="False xor True"),
+        pytest.param("xor", (False,), False, False, id="False xor False"),
     ],
 )
-def test_booleal(methode: str, param: tuple[bool, ...], value: bool, expected: bool):
+def test_booleal_and_his_mapper(methode: str, param: tuple[bool, ...], value: bool, expected: bool):
     """Test des transformations booleennes pour les valeurs booléennes. Les méthodes sont appelées
     comme elles les seront dans le moteur de Concordia."""
-    booleal = Booleal(value)
-    method = getattr(booleal, methode)
+    cls, method_name = get_class_and_method(methode)
+    Classe = cast(type[BoolealTransfo], cls) # pylint: disable=C0103
+    booleal = Classe(value)
+    method = getattr(booleal, method_name)
     assert method(*param) == expected
+    assert cls == BoolealTransfo
+    assert method_name == methode + "_"
 
 @pytest.mark.parametrize("value", [
     pytest.param(2, id="integer 2"),
@@ -40,7 +46,7 @@ def test_booleal(methode: str, param: tuple[bool, ...], value: bool, expected: b
 def test_booleal_rejects_invalid_values(value: int | str):
     """Test que Booleal rejette les valeurs non valides."""
     with pytest.raises(ValueError):
-        Booleal(value)
+        BoolealTransfo(value)
 
 @pytest.mark.parametrize(
     "value, expected",
@@ -59,6 +65,6 @@ def test_booleal_rejects_invalid_values(value: int | str):
 )
 def test_booleal_accepts_valid_string_values(value: str, expected: bool):
     """Test l'interprétation des valeurs booléennes sous forme de chaînes."""
-    booleal = Booleal(value)
+    booleal = BoolealTransfo(value)
 
     assert booleal.not_() == expected
