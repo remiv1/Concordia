@@ -67,17 +67,13 @@ sources:
         type: "" # string|date|float|boolean|integer
 
 transformations: []
-
-mapping:
-  - left: ""
-    right: ""
-
+mapping: []
 rules: []
-tests: []
 decision_policy: {}
+tests: []
 ```
 
-Pour les transformations, voir la syntaxe dans [la définition](#création-de-nouveaux-champs-par-calculs) ci-après
+Pour les transformations, voir la syntaxe dans [la définition](#1g-création-de-nouveaux-champs-par-calculs) ci-après
 
 Par la suite, une nouvelle fonctionnalité pourra être ajoutée pour permettre un chemin augmenté par l'IA pour générer un modèle complet à partir de simples indications textuelles via un fichier markdown ou un autre format textuel.
 
@@ -90,7 +86,9 @@ Les 4 états possibles d'un modèle sont :
 | SURVEY | Le modèle est en phase d'enquête ou de collecte de retours d'expérience. | Oui | Oui | Oui |
 | AUTONOMOUS | Le modèle est considéré comme autonome et prêt pour une utilisation en production. | Non | Oui | Oui |
 
-## Transformations
+## 1. Transformations
+
+> **La transformation, c'est _`Comment préparer les données`_**
 
 Les transformations anticipées sont de plusieurs ordres :
 
@@ -98,7 +96,7 @@ Les transformations anticipées sont de plusieurs ordres :
 - Propres au type de donnée
 - Fonctions spécifiques
 
-### Universelles
+### 1.A. Universelles
 
 | Transformation | Entrée | Sortie | Exemple |
 | --- | --- | --- | --- |
@@ -122,7 +120,7 @@ Les transformations anticipées sont de plusieurs ordres :
 
 > On ne garde volontairement que les trois modes d'arrondi `TRUNCATE|CEILING|FLOOR` pour les conversions numériques. Tout autre arrondi devra se faire via des fonctions personnalisées implémentées par l'administrateur.
 
-### String
+### 1.B. String
 
 Normalisations de base :
 
@@ -158,7 +156,7 @@ Fonctions spécifiques aux chaînes de caractères à implémenter :
 - `remove_accents` : Supprime les accents des caractères de la chaîne (ex: "café".remove_accents() → "cafe")
 - `alphanumeric_only` : Supprime tous les caractères non alphanumériques de la chaîne (ex: "hello!123".alphanumeric_only() → "hello123")
 
-### Numeric
+### 1.C. Numeric
 
 Fonctions spécifiques aux nombres à implémenter :
 
@@ -172,7 +170,7 @@ Fonctions spécifiques aux nombres à implémenter :
 
 L'arrondi passe par un cast decimal avec les paramètres `precision`, `scale` et `rounding`.
 
-### Dates
+### 1.D. Dates
 
 Fonctions spécifiques aux dates à implémenter :
 
@@ -187,7 +185,7 @@ Fonctions spécifiques aux dates à implémenter :
 - `start_of_month` : Renvoie la date correspondant au premier jour du mois de la date (ex: date.start_of_month() → "2024-06-01")
 - `end_of_month` : Renvoie la date correspondant au dernier jour du mois de la date (ex: date.end_of_month() → "2024-06-30")
 
-### Booleans
+### 1.E. Booleans
 
 Fonctions spécifiques aux booléens à implémenter :
 
@@ -196,7 +194,7 @@ Fonctions spécifiques aux booléens à implémenter :
 - `or` : Renvoie le résultat de l'opération OU avec un autre booléen (ex: True.or(False) → True)
 - `xor` : Renvoie le résultat de l'opération OU exclusif avec un autre booléen (ex: True.xor(False) → True)
 
-### Fonctions personnalisées
+### 1.F. Fonctions personnalisées
 
 > Les fonctions personnalisées font partie d'une extension de confiance installée par l'administratue, pas un mécanisme de script utilisateur.
 
@@ -269,7 +267,7 @@ def execute_personalized(
     return function(value, **parameters)
 ```
 
-### Création de nouveaux champs par calculs
+### 1.G. Création de nouveaux champs par calculs
 
 On devrait pouvoir calculer de nouveaux champs, mais avec soit `un champs` → `nouveau champs` basé sur une opération unitaire (Unary), soit `deux champs` → `nouveau champs` basé sur une opération binaire (N-ary).
 
@@ -314,10 +312,197 @@ On utilisera une syntaxe différente dans le yaml pour le déterminer
         decrement: "debit"
 ```
 
-#### Création Unary
+#### 1.G.i. Création Unary
 
 Une valeur entre, une valeur sort. Par exemple, un nom et un prénom dans un même champs me permet de faire d'abord `nom-prenom` -> `nom` et `nom-prenom` -> `prénom`.
 
-#### Création N-ary
+#### 1.G.ii. Création N-ary
 
 Deux valeurs entrent, une valeur sort. Par exemple, on pourrait calculer on peut avoir un champ `amount` basé sur `credit` - `debit`.
+
+## 2. Mapping
+
+> **Le Mapping c'est _`Qu'est-ce qui peut être comparé ?`_**
+
+Un mapping déclare qu'un champ de la source gauche et un champ de la souce droite peuvent être mis en relation par les règles du modèle. Un même champ peut appartenir à plusieurs mappings. Par exemple :
+
+```yaml
+mapping:
+  - id: "date_from_value" # Référence par la suite
+    left: "value_date"
+    right: "date"
+
+  - id: "date_from_booking" # On peut mettre aussi `date-from-booking`
+    left: "booking_date"
+    right: "date" # deuxième référencement de `date`
+
+  - id: "description"
+    left: "description_normalized" # utilisation d'un champ créé lors des transformations
+    right: "description"
+
+  - id: "amount"
+    left: "amount"
+    right: "amount_normalized"
+
+  - id: "currency"
+    left: "currency"
+    right: "currency"
+
+  - id: "reference"
+    left: "reference"
+    right: "reference"
+
+  - id: "counterparty"
+    left: "counterparty"
+    right: "description" # deuxième référencement de `description`
+```
+
+La contrainte structurelle est donc la suivante :
+
+- `id` unique dans la version du modèle
+- `left` doit désigner un champ gauche disponible
+- `right` doit désigner un champ droite disponible
+- la paire `(left, right)` ne peut être présente qu'une fois
+
+## 3. Les Rules (règles)
+
+> **Les règles, c'est _`Comment évaluer chacun de ces chemins ?`_**
+
+Les opérations se font toujours de la gauche vers la droite, d'où l'importance au départ de bien définir quels sont les opérations qui seront réalisées, quelle sera la sortie et comment je la récupèrerai.
+
+Ces premières décisions amènent à un YAML de création qui ressemblerait à ça :
+
+```yaml
+rules:
+  - id: "value_date_tolerance"
+    mapping: "date_from_value"
+    operation: "date_tolerance"
+    parameters:
+      days: 3
+  
+  - id: "booking_date_tolerance"
+    mapping: "date_from_booking"
+    operation: "date_tolerance"
+    parameters:
+      days: 3
+  
+  - id: "description_similarity"
+    mapping: "description"
+    operation: "string_similarity"
+    parameters:
+      threshold: 0.85
+  
+  - id: "counterparty_in_description"
+    mapping: "counterparty"
+    operation: "contains"
+    personalized: true
+  
+  - id: "amount_match"
+    mapping: "amount"
+    operation: "numeric_less"
+    parameters:
+      equal_allowed: true
+```
+
+On a donc conceptuellement `source` → `transformation de sources` → `mapping de source + transfo` → `rules de mapping`
+
+### 3.A. Règles générales
+
+- `equal`: égalité stricte entre gauche et droite
+- `not_equal`: inégalité entre gauche et droite
+- `contains`: vérifie si la valeur gauche contient la valeur droite suivant la règle des ensembles. par exemple 8 contient 6 et -8 contient -3 et "textual" contient "text".
+
+### 3.B. Règles pour les chaînes de caractères (String)
+
+- `starts_with`: vérifie si la valeur gauche commence par la valeur droite
+- `ends_with`: vérifie si la valeur gauche se termine par la valeur droite
+- `string_similarity`: vérifie la similarité entre la valeur gauche et la valeur droite selon un seuil défini
+  - `algorithm`: l'algorithme utilisé pour calculer la similarité (ex: `levenshtein`)
+  - `threshold`: le seuil de similarité utilisé pour le `string_similarity` compris entre 0 et 1
+- `regex_match`: retourne vrai lorsque la valeur gauche et la valeur droite satisfont toutes deux la même expression régulière.
+  - `regex_expression`: l'expression régulière utilisée pour le `regex_match`
+  - `regex_flags`: les drapeaux optionnels pour l'expression régulière (ex: `i` pour insensible à la casse)
+
+> Les algorithmes resteront à définir, mais pour la V1, on pourrait avoir potentiellement 3 algorithmes pour le `string_similarity` : `levenshtein`, `jaro_winkler` et `token_set_ratio`. A voir si on crée un éléments complémentaire dans l'écosystème pour gérer des algotihmes complémentaires ou à la demande ou encore un mécanisme de configuration pour déléguer l'accès à d'autre algorithmes via un appel réseau.
+
+### 3.C. Règles pour les nombres (Numeric)
+
+- `numeric_less`: vérifie si la valeur gauche est inférieure à la valeur droite
+  - `equal_allowed`: indique si l'égalité est autorisée pour le `numeric_less` (ex: `true` si la valeur gauche peut être égale à la valeur droite)
+- `numeric_greater`: vérifie si la valeur gauche est supérieure à la valeur droite
+  - `equal_allowed`: indique si l'égalité est autorisée pour le `numeric_greater` (ex: `true` si la valeur gauche peut être égale à la valeur droite)
+- `numeric_tolerance`: vérifie si la valeur gauche est dans une tolérance définie autour de la valeur droite
+  - `type`: pourra être `RELATIVE|ABSOLUTE`
+  - `value`: la valeur de tolérance utilisée pour le `numeric_tolerance` en fonction du `type` défini. `0.05` pourra vouloir dire 5% si `type` est `RELATIVE` ou 0.05 unités si `type` est `ABSOLUTE`
+
+### 3.D. Règles pour les dates (Date)
+
+- `date_tolerance`: vérifie si la valeur gauche est dans une tolérance définie autour de la valeur droite. Un seul paramètre obligatoire non null est nécessaire, mais plusieurs peuvent être combinés pour une tolérance plus précise.
+  - `years`: le nombre d'années de tolérance pour le `date_tolerance`
+  - `months`: le nombre de mois de tolérance pour le `date_tolerance`
+  - `days`: le nombre de jours de tolérance pour le `date_tolerance`
+  - `hours`: le nombre d'heures de tolérance pour le `date_tolerance`
+  - `minutes`: le nombre de minutes de tolérance pour le `date_tolerance`
+  - `seconds`: le nombre de secondes de tolérance pour le `date_tolerance`
+- `date_before`: vérifie si la valeur gauche est antérieure à la valeur droite
+  - `equal_allowed`: indique si l'égalité est autorisée pour le `date_before` (ex: `true` si la date gauche peut être égale à la date droite)
+- `date_after`: vérifie si la valeur gauche est postérieure à la valeur droite
+  - `equal_allowed`: indique si l'égalité est autorisée pour le `date_after` (ex: `true` si la date gauche peut être égale à la date droite)
+
+### 3.E. Règles pour les booléens (Boolean)
+
+- `or`: vérifie si la valeur gauche est vraie ou la valeur droite est vraie
+- `and`: vérifie si la valeur gauche est vraie et la valeur droite est vraie
+- `xor`: vérifie si la valeur gauche est vraie ou la valeur droite est vraie, mais pas les deux
+
+## 4. Decision Policy
+
+> **La Decision Policy c'est _`Que faire des résultats produits par les règles ?`_**
+
+Les `decision_policy` seront représentées sous la forme suivante dans le fichier de configuration YAML :
+
+```yaml
+decision_policy:
+  rules:
+    - rules: # au pluriel pour combiner plusieurs règles...
+        - "regle_A"
+        - "regle_B"
+        - "regle_C"
+      logic: "and" # ... suivant une logique ...
+      stop: true # ... et un arrêt de l'évaluation des règles si cette combinaison est rencontrée...
+      weight: 100
+    - rule: "regle_A"
+      weight: 45
+    - rule: "regle_B"
+      weight: 45
+      stop: true
+    - rule: "regle_C"
+      weight: 15
+    - rule: "regle_D"
+      weight: -35 # des poids négatifs peuvent être utilisés pour pénaliser certaines règles
+  thresholds:
+    match: 85
+    ambiguous: 65
+```
+
+Ainsi les règles des `decision_policy` sont les suivantes :
+
+- Une rule peut être référencée autant de fois que nécessaire.
+- exactement un de `rule` ou `rules` doit être présent pour chaque entrée de la decision `policy.rules`.
+- `logic` doit être spécifié lorsque plusieurs règles sont combinées sous `rules` et interdit lorsqu'on utilise `rule` au singulier.
+  - Doit être `and`, `or` ou `xor`
+- `weight` peut être positif ou négatif.
+- `stop` interrompt l'évaluation des règles si la condition est vérifiée, conserve le score accumulé et est :
+  - facultatif, `false` par défaut.
+  - n'agit que si la condition est vérifiée.
+  - Le poids est appliqué avant le stop.
+- l'évaluation suit l'ordre déclaré dans le fichier de configuration YAML.
+- score >= match → MATCH
+- ambiguous <= score < match → AMBIGUOUS
+- score < ambiguous → NO_MATCH
+
+## 5. Test_report
+
+> **Les test_report c'est _`Quels sont les résultats des règles et de la décision policy ?`_**
+
+Les élements possibles seront définis par la suite.
