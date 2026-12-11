@@ -43,7 +43,13 @@ fi
 temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/concordia-instance-tests.XXXXXX")"
 chmod 700 "$temp_dir"
 container_name="concordia-integration-${UID}-${BASHPID}-${RANDOM}"
-image_tag="localhost/concordia-integration:${UID}-${BASHPID}-${RANDOM}"
+if [[ -n "${CONCORDIA_TEST_IMAGE:-}" ]]; then
+    image_tag="$CONCORDIA_TEST_IMAGE"
+    image_owned=false
+else
+    image_tag="localhost/concordia-integration:${UID}-${BASHPID}-${RANDOM}"
+    image_owned=true
+fi
 container_created=false
 
 cleanup() {
@@ -53,7 +59,9 @@ cleanup() {
     if [[ "$container_created" == true ]]; then
         "$engine" rm --force "$container_name" >/dev/null 2>&1 || true
     fi
-    "$engine" image rm "$image_tag" >/dev/null 2>&1 || true
+    if [[ "$image_owned" == true ]]; then
+        "$engine" image rm "$image_tag" >/dev/null 2>&1 || true
+    fi
     rm -rf -- "$temp_dir"
     exit "$status"
 }
@@ -78,11 +86,19 @@ printf 'CONCORDIA_BEARER_TOKEN=%s\nCONCORDIA_CONF_BEARER_TOKEN=%s\nCONCORDIA_MIN
     "$standard_token" "$config_token" > "$env_file"
 unset standard_token config_token
 
-printf 'Construction de l’image Concordia avec %s...\n' "$engine"
-"$engine" build \
-    --file "$repo_root/src/core/containerfile.core" \
-    --tag "$image_tag" \
-    "$repo_root/src/core" > "$temp_dir/build.log" 2>&1
+if [[ "$image_owned" == true ]]; then
+    printf 'Construction de l’image Concordia avec %s...\n' "$engine"
+    "$engine" build \
+        --file "$repo_root/src/core/containerfile.core" \
+        --tag "$image_tag" \
+        "$repo_root/src/core" > "$temp_dir/build.log" 2>&1
+else
+    if ! "$engine" image inspect "$image_tag" >/dev/null 2>&1; then
+        printf 'Image de test introuvable : %s\n' "$image_tag" >&2
+        exit 1
+    fi
+    printf 'Utilisation de l’image Concordia existante : %s\n' "$image_tag"
+fi
 
 printf 'Démarrage du conteneur d’intégration...\n'
 port_args=(

@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
       - name: Installer les dependances
@@ -30,8 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
       - name: Installer les dependances
@@ -43,11 +43,12 @@ jobs:
 
   cli-integration:
     name: Tests integration CLI
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
       - name: Installer les dependances
@@ -56,9 +57,17 @@ jobs:
           .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
           sudo apt-get update
           sudo apt-get install -y dbus-x11 gnome-keyring
+      - name: Recuperer l'image Core
+        uses: actions/download-artifact@v4
+        with:
+          name: concordia-core-image
+          path: ${{ runner.temp }}/concordia-image
+      - name: Charger l'image Core
+        run: docker load -i "${RUNNER_TEMP}/concordia-image/concordia-core.tar"
       - name: Lancer les tests integration
         env:
           CONTAINER_ENGINE: docker
+          CONCORDIA_TEST_IMAGE: concordia-ci:build
           PYTHON: ${{ github.workspace }}/.venv/bin/python
         run: |
           dbus-run-session -- bash -e -c '
@@ -68,11 +77,12 @@ jobs:
 
   build:
     name: Build Core et CLI
+    needs: [core-unit, cli-unit]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
       - name: Construire le paquet CLI
@@ -82,3 +92,12 @@ jobs:
           .venv/bin/python -m build ./src/cli
       - name: Construire l'image Core
         run: docker build -f src/core/containerfile.core -t concordia-ci:build src/core
+      - name: Exporter l'image Core
+        run: docker save -o "${RUNNER_TEMP}/concordia-core.tar" concordia-ci:build
+      - name: Partager l'image Core
+        uses: actions/upload-artifact@v4
+        with:
+          name: concordia-core-image
+          path: ${{ runner.temp }}/concordia-core.tar
+          if-no-files-found: error
+          retention-days: 1
