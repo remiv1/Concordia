@@ -1,0 +1,284 @@
+"""Tests du contrat de modèle."""
+from copy import deepcopy
+from collections.abc import Iterator
+from typing import Any, cast
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import Table, create_engine, event, select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from api_core.main import get_app
+from conf.database import enable_foreign_keys, get_session
+from models.contracts.model import ModelDocument
+from models.database.model import Model, ModelVersion
+from repositories import model as model_repository
+
+
+@pytest.fixture(name="document")
+def model_document_fixture() -> dict[str, Any]:
+    """Construit un modèle minimal cohérent."""
+    source = {"name": "Source", "description": "", "fields": [{"name": "amount", "type": "float"}]}
+    return {
+        "model": {
+            "id": None,
+            "name": "Exemple",
+            "description": "",
+            "version": "0.1.0",
+            "status": "DRAFT",
+            "archived": False,
+            "metadata": {
+                "manager": "",
+                "author": "",
+                "created_at": "",
+                "updated_at": ""
+            },
+        },
+        "sources": {"left": deepcopy(source), "right": deepcopy(source)},
+        "transformations": [],
+        "mapping": [{"id": "amount", "left": "amount", "right": "amount"}],
+        "rules": [{"id": "equal", "mapping": "amount", "operation": "equal"}],
+        "decision_policy": {"rules": [{"rule": "equal", "weight": 100}]},
+        "test_report": [],
+    }
+
+
+def test_model_references_are_validated(document: dict[str, Any]) -> None:
+    """Un modèle cohérent est accepté et une référence inconnue est rejetée."""
+    ModelDocument.model_validate(document)
+    document["rules"][0]["mapping"] = "absent"
+    with pytest.raises(ValidationError, match="mapping inconnu"):
+        ModelDocument.model_validate(document)
+
+
+@pytest.mark.parametrize(
+    ("section", "value"),
+    [
+        (
+            "model", {
+                "id": "",
+                "name": "Exemple",
+                "description": "",
+                "version": "0.1.0",
+                "status": "DRAFT",
+                "archived": False,
+                "metadata": {
+                    "manager": "",
+                    "author": "",
+                    "created_at": "",
+                    "updated_at": ""
+                }
+            }
+        ),
+        (
+            "mapping", [{"id": "amount", "left": "absent", "right": "amount"}]
+        ),
+        (
+            "mapping", [
+                {"id": "amount", "left": "amount", "right": "amount"},
+                {"id": "autre", "left": "amount", "right": "amount"}
+            ]
+        ),
+        (
+            "transformations", [
+                {"source": "left", "input": "absent", "pipeline": [{"operation": "strip"}]}
+            ]
+        ),
+        (
+            "transformations", [{
+                "source": "left",
+                "input": "amount",
+                "inputs": ["amount"],
+                "pipeline": [{"operation": "strip"}]
+            }]
+        ),
+        (
+            "rules", [
+                {"id": "equal", "mapping": "amount", "operation": "equal"},
+                {"id": "equal", "mapping": "amount", "operation": "equal"},
+            ]
+        ),
+        (
+            "decision_policy", {"rules": [{"rule": "absent", "weight": 1}]}
+        ),
+        (
+            "decision_policy", {"rules": [{"rule": "equal", "logic": "and", "weight": 1}]}
+        ),
+        (
+            "decision_policy", {"thresholds": {"match": 20, "ambiguous": 30}}
+        ),
+    ],
+)
+def test_invalid_model_sections_are_rejected(
+    document: dict[str, Any],
+    section: str,
+    value: object,
+) -> None:
+    """Rejette les incohérences structurelles et les références invalides."""
+    document[section] = value
+    with pytest.raises(ValidationError):
+        ModelDocument.model_validate(document)
+
+
+def test_transformed_fields_can_be_mapped(document: dict[str, Any]) -> None:
+    """Accepte un champ créé par une transformation puis utilisé par un mapping."""
+    document["transformations"] = [
+        {
+            "source": "left",
+            "input": "amount",
+            "output": "normalized",
+            "pipeline": [{"operation": "abs"}]
+        }
+    ]
+    document["mapping"][0]["left"] = "normalized"
+    document["test_report"] = {"enabled": True, "metrics": []}
+    ModelDocument.model_validate(document)
+
+
+@pytest.fixture(name="model_session")
+def model_session_fixture() -> Iterator[Session]:
+    """Fournit une base isolée pour les modèles."""
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    event.listen(engine, "connect", enable_foreign_keys)
+    cast(Table, Model.__table__).create(engine)
+    cast(Table, ModelVersion.__table__).create(engine)
+    with sessionmaker(bind=engine, expire_on_commit=False)() as session:
+        yield session
+    engine.dispose()
+
+
+def test_model_routes_create_validate_and_dry_run(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contrôle l'authentification, les créations et l'absence de persistance en simulation."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    app = get_app()
+
+    def override_session() -> Iterator[Session]:
+        yield model_session
+
+    app.dependency_overrides[get_session] = override_session
+    headers = {"Authorization": "Bearer model-test-token"}
+    with TestClient(app) as client:
+        assert client.get("/model").status_code == 401
+        assert client.post("/model/validate", json=document, headers=headers).status_code == 200
+        simulated = client.post("/model?dry_run=true", json=document, headers=headers)
+        assert simulated.status_code == 201
+        UUID(simulated.json()["id"])
+        assert len(list(model_session.scalars(select(Model)))) == 0
+        assert len(list(model_session.scalars(select(ModelVersion)))) == 0
+        document["model"]["id"] = "my-model"
+        created = client.post("/model", json=document, headers=headers)
+        assert created.status_code == 201
+        assert created.json()["id"] == "my-model"
+        document["model"]["version"] = "0.2.0"
+        assert client.post("/model", json=document, headers=headers).status_code == 409
+        assert client.post("/model?dry_run=true", json=document, headers=headers).status_code == 409
+        assert client.get("/model", headers=headers).json() == [
+            {
+                "id": "my-model",
+                "name": "Exemple",
+                "version": "0.1.0",
+                "status": "DRAFT",
+                "archived": False,
+            }
+        ]
+        document["rules"][0]["mapping"] = "absent"
+        assert client.post("/model/validate", json=document, headers=headers).status_code == 422
+        assert len(list(model_session.scalars(select(Model)))) == 1
+        assert len(list(model_session.scalars(select(ModelVersion)))) == 1
+
+
+def test_creation_persists_generated_uuid(document: dict[str, Any], model_session: Session) -> None:
+    """Enregistre l'identité, les métadonnées et le contenu JSONB sans duplication."""
+    model_id = (
+        model_repository
+            .ModelRepository(model_session)
+            .create(ModelDocument.model_validate(document))
+    )
+    UUID(model_id)
+    saved = model_session.get(Model, model_id)
+    assert saved is not None
+    version = model_session.get(ModelVersion, (model_id, "0.1.0"))
+    assert version is not None
+    document["model"]["id"] = model_id
+    assert version.to_document() == ModelDocument.model_validate(document).model_dump(mode="json")
+    assert "model" not in version.document
+    assert model_session.execute(
+        text("SELECT typeof(document) FROM model_versions")
+    ).scalar_one() == "blob"
+
+
+def test_creation_rolls_back_identity_when_version_insert_fails(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une erreur de création de version ne laisse pas d'identité orpheline."""
+    def fail_version(**_values: Any) -> None:
+        raise SQLAlchemyError("Erreur de stockage")
+
+    monkeypatch.setattr(model_repository, "ModelVersion", fail_version)
+    with pytest.raises(SQLAlchemyError):
+        (
+            model_repository
+                .ModelRepository(model_session)
+                .create(ModelDocument.model_validate(document))
+        )
+    assert not list(model_session.scalars(select(Model)))
+    assert not list(model_session.scalars(select(ModelVersion)))
+
+
+def test_model_version_requires_existing_model(model_session: Session) -> None:
+    """La clé étrangère interdit une version sans modèle logique."""
+    model_session.add(ModelVersion(
+        model_id="absent",
+        version="0.1.0",
+        name="Exemple",
+        description="",
+        status="DRAFT",
+        archived=False,
+        manager="",
+        author="",
+        created_at="",
+        updated_at="",
+        document={},
+    ))
+    with pytest.raises(IntegrityError):
+        model_session.flush()
+    model_session.rollback()
+
+
+def test_model_version_number_is_unique_per_model(
+    document: dict[str, Any],
+    model_session: Session,
+) -> None:
+    """Une même version ne peut être enregistrée deux fois pour un modèle."""
+    model_id = (
+        model_repository
+            .ModelRepository(model_session)
+            .create(ModelDocument.model_validate(document))
+    )
+    duplicate = ModelVersion(
+        model_id=model_id,
+        version="0.1.0",
+        name="Exemple",
+        description="",
+        status="DRAFT",
+        archived=False,
+        manager="",
+        author="",
+        created_at="",
+        updated_at="",
+        document={},
+    )
+    model_session.add(duplicate)
+    with pytest.raises(IntegrityError):
+        model_session.flush()
+    model_session.rollback()

@@ -153,7 +153,15 @@ flowchart LR
     connectors --> db
 ```
 
-## Gestion des modèles `concordia models update`
+## Gestion des modèles
+
+La commande `concordia model template <répertoire>` crée `model.yml` par défaut, ou `model.json` avec `--json`. L'option `--yaml` sélectionne explicitement YAML. Un fichier existant n'est jamais écrasé. Le template est un point de départ à compléter avant validation.
+
+`concordia model create <fichier>` accepte les fichiers `.yaml`, `.yml` et `.json`. L'identifiant fourni est conservé ; s'il est absent ou nul, un UUID est généré. La création est refusée si cet identifiant existe déjà, quelle que soit la version : une modification relève de `model update`. En cas de succès, la commande affiche l'identifiant du modèle.
+
+`concordia model ls` affiche l'identifiant, le nom, la version, le statut et l'état d'archivage des modèles enregistrés.
+
+### Mise à jour
 
 model update applique le fichier fourni à la version explicitement désignée dans ce fichier. Si cette version existe et reste modifiable, elle est mise à jour. Si le numéro de version désigne une nouvelle version, Concordia crée cette version selon les règles de versionnement.
 
@@ -168,11 +176,11 @@ Deux options avec des responsabilités différentes sont disponibles pour la val
 - `--validate` pour la validation structurelle
 - `--dry-run` pour la validation métier sans persistance
 
-Pour faciliter la génération du fichier de modèles conformes, un template sera fourni à l'utilisateur via la commande `concordia models template` ([documentation](../../03_Models.md))
+Pour faciliter la génération du fichier de modèles conformes, un template est fourni via la commande `concordia model template` ([documentation](../../03_Models.md)).
 
 ### Option `--validate`
 
-Validation structurelle du document, sans exécution métier :
+Validation structurelle du document, sans création ni exécution métier :
 
 - format YAML/JSON
 - structure attendue
@@ -180,6 +188,8 @@ Validation structurelle du document, sans exécution métier :
 - types
 - valeurs syntaxiquement recevables
 - références structurelles
+
+La validation actuelle ne vérifie pas encore la disponibilité des opérations ni la validité de leurs paramètres.
 
 ### Option `--dry-run`
 
@@ -190,3 +200,7 @@ Validation métier de l'opération sans persistance de ses effets :
 - contraintes de version
 - contraintes liées au statut
 - autres invariants métier
+
+Pour `create`, la simulation vérifie actuellement l'unicité de l'identifiant et les contraintes de stockage ; les autres règles de versionnement et de statut restent à définir.
+
+Lorsque les deux options sont présentes, la simulation inclut la validation structurelle.

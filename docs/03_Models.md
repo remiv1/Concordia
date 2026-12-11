@@ -86,6 +86,8 @@ Les 4 états possibles d'un modèle sont :
 | SURVEY | Le modèle est en phase d'enquête ou de collecte de retours d'expérience. | Oui | Oui | Oui |
 | AUTONOMOUS | Le modèle est considéré comme autonome et prêt pour une utilisation en production. | Non | Oui | Oui |
 
+> L'identité du modèle est stockée dans `models`. Chaque version est stockée dans `model_versions`, identifiée par le couple `(model_id, version)` et liée au modèle par une clé étrangère. Les métadonnées sont enregistrées dans des colonnes ; les sources, transformations, mappings, règles, politiques et rapports sont conservés en JSONB SQLite. Le document complet est reconstitué à partir de ces éléments.
+
 ## 1. Transformations
 
 > **La transformation, c'est _`Comment préparer les données`_**

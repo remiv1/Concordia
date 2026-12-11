@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-unit:
+    name: Tests unitaires Core
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Installer les dependances
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
+      - name: Lancer les tests Core
+        run: .venv/bin/python -m pytest -v -m 'not integration' tests/core
+
+  cli-unit:
+    name: Tests unitaires CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Installer les dependances
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
+      - name: Lancer les tests CLI
+        run: .venv/bin/python -m pytest -v -m 'not integration' tests/cli
+
+  cli-integration:
+    name: Tests integration CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Installer les dependances
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring
+      - name: Lancer les tests integration
+        env:
+          CONTAINER_ENGINE: docker
+          PYTHON: ${{ github.workspace }}/.venv/bin/python
+        run: |
+          dbus-run-session -- bash -e -c '
+            eval "$(printf "%s\n" "concordia-ci-keyring" | gnome-keyring-daemon --unlock --components=secrets)"
+            bash tests/cli/run_instance_tests.sh
+          '
+
+  build:
+    name: Build Core et CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Construire le paquet CLI
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install 'build>=1.6.1,<2.0.0'
+          .venv/bin/python -m build ./src/cli
+      - name: Construire l'image Core
+        run: docker build -f src/core/containerfile.core -t concordia-ci:build src/core

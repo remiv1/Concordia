@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from security import verify_bearer_token
 from conf import build_health_response
 
+from .model import router as model_router
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, Any]: # pylint: disable=W0613
     """Gestion du cycle de vie de l'application FastAPI.
@@ -41,6 +43,7 @@ def get_app() -> FastAPI:
         """Vérifie l'état de l'application."""
         return build_health_response("core")
 
+    app.include_router(model_router)
     return app
 
 if __name__ == "__main__":

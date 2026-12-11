@@ -1,6 +1,7 @@
 """Module pour les règles de données."""
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import datetime, timedelta
 
 class Datal:
@@ -21,16 +22,25 @@ class Datal:
         seconds: int = 0,
     ) -> bool:
         """Vérifie si la différence entre les deux dates est dans la tolérance spécifiée."""
-
         left_date = datetime.fromisoformat(self.left)
         right_date = datetime.fromisoformat(self.right)
-        delta = timedelta(
-            days=days + years * 365 + months * 30,
+        earlier_date, later_date = sorted((left_date, right_date))
+        total_months = years * 12 + months
+        year_offset, month_index = divmod(earlier_date.month - 1 + total_months, 12)
+        target_year = earlier_date.year + year_offset
+        target_month = month_index + 1
+        target_day = min(earlier_date.day, monthrange(target_year, target_month)[1])
+        limit = earlier_date.replace(
+            year=target_year,
+            month=target_month,
+            day=target_day,
+        ) + timedelta(
+            days=days,
             hours=hours,
             minutes=minutes,
             seconds=seconds,
         )
-        return abs(left_date - right_date) <= delta
+        return later_date <= limit
 
     def date_before(self, *, equal_allowed: bool = False) -> bool:
         """Vérifie si la date de gauche est avant la date de droite."""

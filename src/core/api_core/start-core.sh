@@ -3,6 +3,7 @@ set -eu
 
 python - <<'PY'
 import models.database.input
+import models.database.model
 from conf.database import Base, engine
 
 Base.metadata.create_all(bind=engine)

@@ -14,7 +14,7 @@ from pathlib import Path
 import typer
 from platformdirs import user_config_dir
 
-from .commands import config_app, health_app, ports_app
+from .commands import config_app, health_app, model_app, ports_app
 
 CONFIG_DIR = Path(user_config_dir("concordia-cli", "Concordia"))
 CONFIG_FILE = CONFIG_DIR / "config.toml"
@@ -25,6 +25,7 @@ app = typer.Typer(
 )
 app.add_typer(config_app, name="config")
 app.add_typer(health_app, name="health")
+app.add_typer(model_app, name="model")
 app.add_typer(ports_app, name="ports")
 
 def show_version(value: bool) -> bool:
