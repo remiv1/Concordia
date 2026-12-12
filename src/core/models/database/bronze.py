@@ -1,4 +1,4 @@
-"""Module pour la gestion des inputs dans la base de données."""
+"""Modèle de persistance des jeux de données Bronze."""
 from __future__ import annotations
 
 from typing import Any
@@ -13,42 +13,42 @@ from conf.database import Base
 from models.contracts.input import Side
 from functions.normalize import Dataset
 
-class Input(Base):
-    """Classe représentant un input dans la base de données."""
-    __tablename__ = "inputs"
+class Bronze(Base):
+    """Jeu de données initial conservé en Bronze."""
+    __tablename__ = "bronze"
     __table_args__ = (
         CheckConstraint(
             f"side IN ({Side.as_sql_values()})",
             name="ck_side",
         ),
-        Index("uq_inputs_source_sha256", "source_sha256", unique=True),
+        Index("uq_bronze_source_sha256", "source_sha256", unique=True),
     )
 
     id: Mapped[UUID] = mapped_column(
         primary_key=True,
         default=uuid4,
-        comment="Identifiant unique de l'input.",
+        comment="Identifiant unique du jeu Bronze.",
     )
     side: Mapped[str] = mapped_column(
         String(5),
         nullable=False,
-        comment="Côté de l'input.",
+        comment="Côté du jeu Bronze.",
     )
     source_sha256: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
         comment="SHA-256 du fichier source.",
     )
-    data: Mapped[JSONB] = mapped_column(
+    data: Mapped[Dataset] = mapped_column(
         JSONB,
         nullable=False,
-        comment="Données importées lors d'un input décorellé.",
+        comment="Données importées dans le jeu Bronze.",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
-        comment="Date de création de l'input.",
+        comment="Date de création du jeu Bronze.",
     )
 
     def to_dict(self) -> dict[str, Any]:
@@ -66,8 +66,8 @@ class Input(Base):
         dataset: Dataset,
         side: Side,
         source_sha256: str,
-    ) -> 'Input':
-        """Crée une instance d'Input à partir des données importées."""
+    ) -> 'Bronze':
+        """Crée une instance Bronze à partir des données importées."""
         return cls(
             side=side.value,
             source_sha256=source_sha256,

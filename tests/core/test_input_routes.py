@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from api_input.main import get_app
 from conf.database import get_session
 from functions.normalize import convert_input
-from models.database.input import Input as DBInput
+from models.database.bronze import Bronze as DBBronze
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -70,7 +70,7 @@ def test_submit_input_persists_data_and_requires_bearer( # pylint: disable=R0914
     response_data = response.json()
     assert response_data["side"] == "left"
     input_id = UUID(response_data["id"])
-    stored = db_session.scalar(select(DBInput).where(DBInput.id == input_id))
+    stored = db_session.scalar(select(DBBronze).where(DBBronze.id == input_id))
     assert stored is not None
     assert stored.data == convert_input(format_file=format_file, data=input_data)
     assert rejected_without_token.status_code == 401
@@ -133,9 +133,9 @@ def test_submit_duplicate_hash_updates_side_without_reprocessing( # pylint: disa
     assert duplicate_result["side"] == "right"
 
     stored = db_session.scalar(
-        select(DBInput).where(DBInput.id == UUID(original_result["id"]))
+        select(DBBronze).where(DBBronze.id == UUID(original_result["id"]))
     )
     assert stored is not None
     assert stored.side == "right"
     assert stored.data == convert_input(format_file="json", data=original_data)
-    assert db_session.scalar(select(func.count()).select_from(DBInput)) == 1 # pylint: disable=E1102
+    assert db_session.scalar(select(func.count()).select_from(DBBronze)) == 1 # pylint: disable=E1102

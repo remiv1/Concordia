@@ -10,9 +10,21 @@ Concordia dispose notamment :
 - d'une [API de gestion des modèles](../src/core/api_core/model.py) permettant leur création, leur validation et leur consultation ;
 - d'une [API d'ingestion](../src/core/api_input/input.py) qui accepte des données CSV, JSON ou XLSX et stocke les données converties.
 
-Le moteur complet de rapprochement et son orchestration restent à concevoir. Les architectures ci-dessous sont donc des **propositions**, et non des fonctionnalités déjà disponibles.
+La préparation Bronze → Silver est disponible ; le moteur complet de rapprochement et son orchestration restent à concevoir. Les architectures ci-dessous sont donc des **propositions**, et non des fonctionnalités déjà disponibles dans leur intégralité.
 
 Pour les illustrer, la source gauche contient des opérations bancaires et la source droite des écritures comptables. Le modèle décrit notamment comment calculer un montant comptable comparable, quels champs comparer et comment interpréter les résultats.
+
+## Préparation Bronze → Silver
+
+L'API Core propose `POST /run/transform` avec `model_id`, `model_version`, `left` et `right`. Chaque côté contient soit `bronze_id`, soit `data`, une liste JSON de dictionnaires plats. Les données directes sont d'abord enregistrées en Bronze ; leur SHA-256 est calculé sur leur JSON canonique (clés triées, sans espaces). Une entrée de même empreinte est réutilisée. Les fichiers précédemment ingérés conservent leur empreinte source : un contenu équivalent ne garantit donc pas la même empreinte.
+
+Les transformations du modèle sont appliquées dans l'ordre, indépendamment pour chaque côté, sans modifier Bronze. Les types ne sont pas convertis implicitement : utiliser `cast`. Les résultats `Decimal` sont conservés comme chaînes, et les dates au format ISO. Pour les transformations n-aires, `values` désigne les champs à transformer individuellement, `value` le champ utilisé comme valeur principale et les autres paramètres correspondant à des noms de `inputs` désignent ces champs. Le dernier élément du pipeline doit produire une valeur unique.
+
+En cas de succès, la réponse `201` contient pour chaque côté `bronze_id`, `silver_id` et `data`. Les deux Silver sont enregistrés ensemble et référencent la version du modèle. En cas d'échec de transformation, aucun Silver n'est enregistré : la réponse `422` porte le code `transformation_failed`, le message d'erreur et les deux UUID `left_bronze_id` et `right_bronze_id` des Bronze conservés. Une erreur de persistance Silver retourne ces mêmes UUID avec le code `silver_persistence_failed`. Une erreur avant la persistance des deux Bronze annule les créations de cette étape.
+
+`DELETE /run/bronze/{bronze_id}` supprime explicitement Bronze et met à `null` les références Silver associées ; `DELETE /run/silver/{silver_id}` supprime explicitement Silver. La version d'un modèle référencée par Silver ne peut pas être supprimée. Le côté du run est porté par Silver et ne dépend pas du côté mutable associé à Bronze.
+
+Les tables `bronze` et `silver` sont créées au démarrage sur une nouvelle base. Aucune migration des anciennes bases `inputs` n'est prévue à ce stade de développement.
 
 ## 1. Exécution directe en mémoire
 
@@ -151,7 +163,7 @@ La sélection de candidats doit être définie avec soin : un filtre trop strict
 
 - **Avantages** : mieux adaptée aux volumes importants ; évite potentiellement de comparer chaque ligne gauche à chaque ligne droite.
 - **Limites** : complexité de stockage, d'indexation et de nettoyage ; dépendance accrue aux capacités du SGBD ; difficulté à préserver exactement la sémantique des règles.
-- **Écart avec l'existant** : les entrées sont actuellement stockées sous forme de jeu de données JSONB, et non comme lignes métier indexées individuellement : [modèle de stockage des entrées](../src/core/models/database/input.py).
+- **Écart avec l'existant** : les entrées Bronze et Silver sont stockées sous forme de jeux de données JSONB, et non comme lignes métier indexées individuellement : [modèle Bronze](../src/core/models/database/bronze.py) et [modèle Silver](../src/core/models/database/silver.py).
 
 Cette architecture convient à une évolution après mesure des volumes et des performances de l'architecture par lots.
 

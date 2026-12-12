@@ -7,7 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from models.contracts.input import Input as ContractInput, InputMetadata, Side
-from models.database.input import Input as DBInput
+from models.database.bronze import Bronze as DBBronze
 from repositories.input import InputRepository
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
@@ -30,7 +30,7 @@ def test_repository_add_and_commit_persists_input(db_session: Session) -> None:
     repository.add(_contract_input(Side.RIGHT))
     repository.commit()
 
-    stored = db_session.scalar(select(DBInput))
+    stored = db_session.scalar(select(DBBronze))
     assert stored is not None
     assert stored.side == Side.RIGHT.value
     assert stored.data == [
@@ -67,12 +67,12 @@ def test_repository_reuses_hash_and_updates_side_without_reprocessing(
     repository.add(duplicate)
     repository.commit()
 
-    stored = db_session.scalar(select(DBInput))
+    stored = db_session.scalar(select(DBBronze))
     assert stored is not None
     assert stored.id == original_id
     assert stored.side == Side.RIGHT.value
     assert stored.data == original_data
-    assert db_session.scalar(select(func.count()).select_from(DBInput)) == 1 # pylint: disable=E1102
+    assert db_session.scalar(select(func.count()).select_from(DBBronze)) == 1 # pylint: disable=E1102
     assert repository.return_data.id == original_id
 
 
@@ -92,7 +92,7 @@ def test_repository_rolls_back_after_sqlalchemy_error(db_session: Session) -> No
         event.remove(db_session, "before_commit", fail_before_commit)
 
     assert not db_session.in_transaction()
-    assert db_session.scalar(select(func.count()).select_from(DBInput)) == 0 # pylint: disable=E1102
+    assert db_session.scalar(select(func.count()).select_from(DBBronze)) == 0 # pylint: disable=E1102
 
 
 def test_repository_rolls_back_after_invalid_side(

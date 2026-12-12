@@ -1,0 +1,170 @@
+"""Exécution des transformations déclarées sur un jeu de données."""
+from __future__ import annotations
+
+import math
+import re
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Callable, cast
+
+from functions.normalize import Dataset
+from functions.transformation import MAPPER, get_class_and_method
+from functions.transformation.general import RoundingType
+from models.contracts.model import ModelDocument, Operation, Transformation
+
+
+class TransformationError(ValueError):
+    """Une transformation ne peut pas être exécutée."""
+
+
+class DatasetTransformer:
+    """Applique les transformations d'un modèle à un jeu de données."""
+
+    def __init__(self, dataset: Dataset, document: ModelDocument, side: str) -> None:
+        self.dataset = dataset
+        self.document = document
+        self.side = side
+
+    def _parameters(
+        self, operation: Operation, values: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        parameters = dict(operation.parameters)
+        if values is not None:
+            parameters = {
+                key: values[value] if key not in ("target_type", "rounding")
+                and isinstance(value, str) and value in values else value
+                for key, value in parameters.items()
+            }
+        if operation.operation == "cast":
+            types: dict[str, type[Any]] = {
+                "str": str, "string": str, "bool": bool, "boolean": bool,
+                "int": int, "integer": int, "float": float, "decimal": Decimal,
+                "date": date, "datetime": datetime,
+            }
+            target = parameters.get("target_type")
+            if not isinstance(target, str) or target not in types:
+                raise TransformationError("Type cible de cast inconnu.")
+            parameters["target_type"] = types[target]
+            if "rounding" in parameters:
+                parameters["rounding"] = RoundingType(parameters["rounding"])
+        return parameters
+
+    def _apply(self, operation: Operation, value: Any, parameters: dict[str, Any]) -> Any:
+        try:
+            cls, method_name = get_class_and_method(operation.operation)
+        except KeyError as error:
+            raise TransformationError(f"Opération inconnue : {operation.operation}.") from error
+        instance = cast(Callable[[Any], Any], cls)(value)
+        return getattr(instance, method_name)(**parameters)
+
+    def _apply_many(
+        self, operation: Operation, names: object, values: dict[str, Any]
+    ) -> None:
+        if not isinstance(names, list) or not names or not all(
+            isinstance(name, str) and name in values for name in cast(list[object], names)
+        ):
+            raise TransformationError("Le paramètre values doit référencer les champs inputs.")
+        for name in cast(list[str], names):
+            values[name] = self._apply(operation, values[name], self._parameters(operation, values))
+
+    def _transform_multiple(self, row: dict[str, Any], transformation: Transformation) -> Any:
+        values = {name: row[name] for name in transformation.inputs or []}
+        output: Any = None
+        has_output = False
+        for operation in transformation.pipeline:
+            raw_parameters = dict(operation.parameters)
+            names = raw_parameters.pop("values", None)
+            single = operation.model_copy(update={"parameters": raw_parameters})
+            if names is not None:
+                self._apply_many(single, names, values)
+                has_output = False
+            else:
+                name = raw_parameters.pop("value", None)
+                if not isinstance(name, str) or name not in values:
+                    raise TransformationError(
+                        "Le paramètre value doit référencer un champ inputs."
+                    )
+                single = operation.model_copy(update={"parameters": raw_parameters})
+                output = self._apply(single, values[name], self._parameters(single, values))
+                has_output = True
+        if not has_output:
+            raise TransformationError(
+                "La transformation n-aire doit produire une valeur finale."
+            )
+        return output
+
+    def _transform_row(
+        self, row: dict[str, Any], transformation: Transformation
+    ) -> dict[str, Any]:
+        result = dict(row)
+        if transformation.input is not None:
+            value: Any = result[transformation.input]
+            for operation in transformation.pipeline:
+                value = self._apply(operation, value, self._parameters(operation))
+            result[transformation.output or transformation.input] = value
+        else:
+            if transformation.output is None:
+                raise TransformationError(
+                    "La transformation n-aire doit définir un champ de sortie."
+                )
+            result[transformation.output] = self._transform_multiple(result, transformation)
+        return result
+
+    def _json_value(self, value: Any) -> str | int | float | bool | None:
+        if isinstance(value, Decimal):
+            if not value.is_finite():
+                raise TransformationError("Un décimal non fini ne peut pas être enregistré.")
+            return str(value)
+        if isinstance(value, (date, datetime)):
+            return value.isoformat()
+        if isinstance(value, float) and not math.isfinite(value):
+            raise TransformationError("Un nombre non fini ne peut pas être enregistré.")
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        raise TransformationError(
+            f"Type de résultat non pris en charge : {type(value).__name__}."
+        )
+
+    def transform(self) -> Dataset:
+        """Applique, dans l'ordre, les transformations du côté demandé.
+
+        Returns:
+            Copie du jeu transformé, sérialisable en JSON.
+
+        Raises:
+            TransformationError: Si une opération ou une valeur est invalide.
+        """
+        transformations = [
+            item for item in self.document.transformations if item.source == self.side
+        ]
+        for transformation in transformations:
+            for operation in transformation.pipeline:
+                if operation.operation not in MAPPER:
+                    raise TransformationError(f"Opération inconnue : {operation.operation}.")
+        rows: list[dict[str, Any]] = [dict(row) for row in self.dataset]
+        for index, row in enumerate(rows):
+            for transformation in transformations:
+                try:
+                    row = self._transform_row(row, transformation)
+                except (
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                    ArithmeticError,
+                    AttributeError,
+                    re.error
+                ) as error:
+                    raise TransformationError(
+                        f"Transformation {self.side}, ligne {index + 1} : {error}"
+                    ) from error
+            try:
+                rows[index] = {key: self._json_value(value) for key, value in row.items()}
+            except TransformationError as error:
+                raise TransformationError(
+                    f"Transformation {self.side}, ligne {index + 1} : {error}"
+                ) from error
+        return cast(Dataset, rows)
+
+    def audit(self) -> dict[str, Any]:
+        """Methode à implémenter"""
+        raise NotImplementedError("La méthode audit doit être implémentée.")

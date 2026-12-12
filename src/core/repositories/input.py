@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from models.contracts.input import Input as ContractInput, InputReturn, Side
-from models.database.input import Input as DBInput
+from models.database.bronze import Bronze as DBBronze
 from functions.normalize import convert_input
 
 
@@ -16,7 +16,7 @@ class InputRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.return_data: InputReturn
-        self.data: DBInput
+        self.data: DBBronze
 
     def add(self, api_input: ContractInput) -> None:
         """Ajoute un input au dépôt.
@@ -24,8 +24,8 @@ class InputRepository:
         :param api_input: L'input à ajouter
         :type api_input: ContractInput
         """
-        stmt = select(DBInput).where(
-            DBInput.source_sha256 == api_input.metadata.source_sha256
+        stmt = select(DBBronze).where(
+            DBBronze.source_sha256 == api_input.metadata.source_sha256
         )
         existing = self.session.scalar(stmt)
         if existing is not None:
@@ -38,7 +38,7 @@ class InputRepository:
             data=raw_data,
             format_file=api_input.metadata.format_file
         )
-        data = DBInput.from_dataset(
+        data = DBBronze.from_dataset(
             dataset,
             side=api_input.metadata.side,
             source_sha256=api_input.metadata.source_sha256,
@@ -63,7 +63,7 @@ class InputRepository:
             requested_side = self.data.side
             self.session.rollback()
             existing = self.session.scalar(
-                select(DBInput).where(DBInput.source_sha256 == source_sha256)
+                select(DBBronze).where(DBBronze.source_sha256 == source_sha256)
             )
             if existing is None:
                 raise error

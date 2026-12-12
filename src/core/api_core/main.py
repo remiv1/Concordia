@@ -11,6 +11,7 @@ from security import verify_bearer_token
 from conf import build_health_response
 
 from .model import router as model_router
+from .run import router as run_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, Any]: # pylint: disable=W0613
@@ -44,6 +45,7 @@ def get_app() -> FastAPI:
         return build_health_response("core")
 
     app.include_router(model_router)
+    app.include_router(run_router)
     return app
 
 if __name__ == "__main__":
