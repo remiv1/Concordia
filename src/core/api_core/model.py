@@ -8,7 +8,9 @@ from fastapi import APIRouter, HTTPException, status
 from conf.api import SessionDep
 from functions.validate_model import validate_model as validate_document
 from models.contracts.model import ModelDocument
-from repositories.model import ModelAlreadyExistsError, ModelRepository
+from repositories.model import (
+    ModelAlreadyExistsError, ModelNotFoundError, ModelRepository, ModelUpdateError,
+)
 
 router = APIRouter(prefix="/model", tags=["model"])
 
@@ -32,6 +34,24 @@ def create_model(
     try:
         model_id = ModelRepository(session).create(document, dry_run=dry_run)
     except ModelAlreadyExistsError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"id": model_id, "dry_run": dry_run}
+
+
+@router.put("")
+def update_model(
+    document: ModelDocument,
+    session: SessionDep,
+    dry_run: bool = False,
+) -> dict[str, str | bool]:
+    """Met à jour un modèle ou simule sa mise à jour."""
+    if document.model.id is None:
+        raise HTTPException(status_code=422, detail="L'identifiant du modèle est obligatoire.")
+    try:
+        model_id = ModelRepository(session).update(document, dry_run=dry_run)
+    except ModelNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ModelUpdateError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return {"id": model_id, "dry_run": dry_run}
 

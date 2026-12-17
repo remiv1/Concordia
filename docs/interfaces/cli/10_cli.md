@@ -48,7 +48,7 @@ concordia [--help|--version/-v]
     │
     ├── model
     │    ├── template <output/path/> [--json|--yaml]
-    │    ├── ls
+    │    ├── ls [--json|--yaml]
     │    ├── get <model_id>
     │    ├── archive <model_id>
     │    ├── create <path/to/file.format> [--validate] [--dry-run]
@@ -161,17 +161,22 @@ La commande `concordia model template <répertoire>` crée un `model.yml` commen
 
 `concordia model create <fichier>` accepte les fichiers `.yaml`, `.yml` et `.json`. L'identifiant fourni est conservé ; s'il est absent ou nul, un UUID est généré. La création est refusée si cet identifiant existe déjà, quelle que soit la version : une modification relève de `model update`. En cas de succès, la commande affiche l'identifiant du modèle.
 
-`concordia model ls` affiche sous forme de tableau l'identifiant, le nom, la version, le statut et l'état d'archivage des modèles enregistrés.
+`concordia model ls` affiche sous forme de tableau l'identifiant, le nom, la version, le statut et l'état d'archivage des modèles enregistrés. Avec `--json` ou `--yaml`, la sortie standard contient uniquement la liste dans le format choisi, éventuellement vide, et peut être redirigée vers un fichier. Ces options sont exclusives.
 
 `concordia model get <identifiant>` affiche le document complet avec Rich. Avec `--json` ou `--yaml`, la sortie standard contient uniquement le document dans le format choisi et peut être redirigée vers un fichier. Ces options sont exclusives. En présence de plusieurs versions, un choix est proposé sur la sortie d'erreur lorsque l'entrée est interactive ; sinon, la version sémantique la plus récente est utilisée. L'option `--version <version>` sélectionne directement une version.
 
 ### Mise à jour
 
-model update applique le fichier fourni à la version explicitement désignée dans ce fichier. Si cette version existe et reste modifiable, elle est mise à jour. Si le numéro de version désigne une nouvelle version, Concordia crée cette version selon les règles de versionnement.
+`concordia model update <fichier>` accepte un document YAML ou JSON complet dont `model.id` désigne un modèle existant. L'API correspondante est `PUT /model`. La commande affiche l'identifiant du modèle. La dernière version est déterminée par l'ordre numérique des trois composantes.
 
 - `model_id` identifie le modèle logique ;
 - `version` identifie une révision de ce modèle ;
 - Le fichier devient la description déclarative de l'état/version souhaité.
+- Une version non archivée peut être modifiée sur place, avec un statut inchangé ou progressant dans l'ordre `DRAFT`, `TEST`, `SURVEY`, `AUTONOMOUS`. Elle peut être archivée par cette mise à jour.
+- Une version archivée ne peut pas être modifiée sur place, mais peut être suivie d'une nouvelle version non archivée. La version précédente est alors archivée automatiquement.
+- Depuis `1.0.1`, seules les nouvelles versions `1.0.2` (MINEURE), `1.1.0` (MAJEURE) et `2.0.0` (VERSION) sont autorisées : un seul numéro augmente de 1 et les suivants sont remis à zéro.
+- Une version MINEURE conserve ou fait progresser le statut ; une version MAJEURE le conserve ou le fait régresser ; une nouvelle VERSION commence en `DRAFT`. Les transitions peuvent sauter des statuts.
+- Une version antérieure, un saut de numéro ou la création d'une version archivée sont refusés.
 
 ## Validation des modèles avec `create` et `update`
 

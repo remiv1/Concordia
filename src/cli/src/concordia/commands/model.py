@@ -5,7 +5,7 @@ import json
 import sys
 from importlib import resources
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from urllib.parse import quote, urlencode
 
 import requests
@@ -23,6 +23,7 @@ from ._common import send_request, service_connection
 model_app = typer.Typer(no_args_is_help=True, help="Gestion des modèles de réconciliation")
 
 _INVALID_RESPONSE = "Réponse invalide du service Core."
+_FORMAT_CONFLICT = "Choisissez un seul format : --json ou --yaml."
 _STATUS_COLORS = {
     "DRAFT": "red",
     "TEST": "orange1",
@@ -80,6 +81,20 @@ def _format_validation_errors(detail: object) -> str:
     return "Modèle invalide : détails de validation indisponibles."
 
 
+def _handle_http_error(error: requests.HTTPError) -> NoReturn:
+    status = error.response.status_code if error.response is not None else None
+    detail = ""
+    if error.response is not None:
+        try:
+            response_detail = error.response.json().get("detail", "")
+            if status == 422 and not isinstance(response_detail, str):
+                _exit_with_error(_format_validation_errors(response_detail))
+            detail = json.dumps(response_detail, ensure_ascii=False)
+        except (ValueError, AttributeError):
+            pass
+    _exit_with_error(f"Le service Core a renvoyé le statut HTTP {status}. {detail}")
+
+
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> object:
     base_url, token = service_connection("core")
     try:
@@ -89,17 +104,7 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> o
     except requests.ConnectionError:
         _exit_with_error("Service Core injoignable.")
     except requests.HTTPError as error:
-        status = error.response.status_code if error.response is not None else None
-        detail = ""
-        if error.response is not None:
-            try:
-                response_detail = error.response.json().get("detail", "")
-                if status == 422:
-                    _exit_with_error(_format_validation_errors(response_detail))
-                detail = json.dumps(response_detail, ensure_ascii=False)
-            except (ValueError, AttributeError):
-                pass
-        _exit_with_error(f"Le service Core a renvoyé le statut HTTP {status}. {detail}")
+        _handle_http_error(error)
     except requests.RequestException:
         _exit_with_error("Échec de la requête vers le service Core.")
     try:
@@ -131,7 +136,7 @@ def template(
 ) -> None:
     """Génère un template de modèle dans le répertoire indiqué."""
     if json_file and yaml_file:
-        raise typer.BadParameter("Choisissez un seul format : --json ou --yaml.")
+        raise typer.BadParameter(_FORMAT_CONFLICT)
     destination = output_path / ("model.json" if json_file else "model.yml")
     names = ["model.json" if json_file else "model.yml", "README.md"]
     for path in (output_path / name for name in names):
@@ -176,14 +181,33 @@ def create(
     dry_run: bool = typer.Option(False, "--dry-run", help="Simule la création sans persistance."),
 ) -> None:
     """Crée un modèle depuis un fichier YAML ou JSON."""
+    _submit_document(file_path, validate, dry_run, "POST")
+
+
+@model_app.command("update")
+def update_model(
+    file_path: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False),
+    validate: bool = typer.Option(
+        False, "--validate", help="Valide le document sans modification."
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Simule la modification sans persistance."
+    ),
+) -> None:
+    """Met à jour un modèle depuis un fichier YAML ou JSON."""
+    _submit_document(file_path, validate, dry_run, "PUT")
+
+
+def _submit_document(file_path: Path, validate: bool, dry_run: bool, method: str) -> None:
     document = _read_document(file_path)
     path = "/model"
     if dry_run:
         path = "/model?dry_run=true"
     elif validate:
         path = "/model/validate"
+        method = "POST"
 
-    result = _request("POST", path, document)
+    result = _request(method, path, document)
     if not isinstance(result, dict):
         _exit_with_error(_INVALID_RESPONSE)
     response_data = cast(dict[str, object], result)
@@ -198,9 +222,21 @@ def create(
         console().print(model_id)
 
 
+def _print_serialized(data: object, *, json_output: bool) -> None:
+    if json_output:
+        typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        typer.echo(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), nl=False)
+
+
 @model_app.command("ls")
-def list_models() -> None:
+def list_models(
+    json_output: bool = typer.Option(False, "--json", help="Affiche la liste en JSON."),
+    yaml_output: bool = typer.Option(False, "--yaml", help="Affiche la liste en YAML."),
+) -> None:
     """Liste les modèles enregistrés."""
+    if json_output and yaml_output:
+        raise typer.BadParameter(_FORMAT_CONFLICT)
     result = _request("GET", "/model")
     if not isinstance(result, list):
         _exit_with_error(_INVALID_RESPONSE)
@@ -211,6 +247,9 @@ def list_models() -> None:
         for model in models
     ):
         _exit_with_error(_INVALID_RESPONSE)
+    if json_output or yaml_output:
+        _print_serialized(models, json_output=json_output)
+        return
     if not models:
         console().print("Aucun modèle enregistré.")
         return
@@ -271,7 +310,7 @@ def get_model(
 ) -> None:
     """Affiche ou exporte un modèle enregistré."""
     if json_output and yaml_output:
-        raise typer.BadParameter("Choisissez un seul format : --json ou --yaml.")
+        raise typer.BadParameter(_FORMAT_CONFLICT)
     path = f"/model/{quote(model_id, safe='')}"
     versions, document = _fetch_model(path, version)
     if version is None and len(versions) > 1 and sys.stdin.isatty():
@@ -283,10 +322,8 @@ def get_model(
         )
         if selected != document["model"]["version"]:
             _, document = _fetch_model(path, selected)
-    if json_output:
-        typer.echo(json.dumps(document, ensure_ascii=False, indent=2))
-    elif yaml_output:
-        typer.echo(yaml.safe_dump(document, allow_unicode=True, sort_keys=False), nl=False)
+    if json_output or yaml_output:
+        _print_serialized(document, json_output=json_output)
     else:
         content = json.dumps(document, ensure_ascii=False, indent=2)
         console().print(Syntax(content, "json", word_wrap=True))

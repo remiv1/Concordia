@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from sqlalchemy import select
+from typing import Any
+
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,58 @@ from models.database.model import Model, ModelVersion
 
 class ModelAlreadyExistsError(ValueError):
     """Un modèle porte déjà cet identifiant."""
+
+
+class ModelNotFoundError(ValueError):
+    """Le modèle demandé n'existe pas."""
+
+
+class ModelUpdateError(ValueError):
+    """La mise à jour ne respecte pas les règles métier."""
+
+
+def _version_values(document: ModelDocument) -> dict[str, Any]:
+    info = document.model
+    metadata = info.metadata
+    return {
+        "name": info.name,
+        "description": info.description,
+        "status": info.status,
+        "archived": info.archived,
+        "manager": metadata.manager,
+        "author": metadata.author,
+        "created_at": metadata.created_at,
+        "updated_at": metadata.updated_at,
+        "document": document.model_dump(mode="json", exclude={"model"}),
+    }
+
+
+def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
+    info = document.model
+    old = tuple(map(int, current.version.split(".")))
+    new = tuple(map(int, info.version.split(".")))
+    statuses = ("DRAFT", "TEST", "SURVEY", "AUTONOMOUS")
+    old_status, new_status = statuses.index(current.status), statuses.index(info.status)
+    if new == old:
+        if current.archived:
+            raise ModelUpdateError("Une version archivée ne peut pas être modifiée.")
+        if new_status < old_status:
+            raise ModelUpdateError("Le statut ne peut pas régresser sur cette version.")
+        return False
+    minor = (old[0], old[1], old[2] + 1)
+    major = (old[0], old[1] + 1, 0)
+    version = (old[0] + 1, 0, 0)
+    if new not in (minor, major, version):
+        raise ModelUpdateError("L'incrément de version est invalide.")
+    if info.archived:
+        raise ModelUpdateError("Une nouvelle version ne peut pas être archivée.")
+    if new == minor and new_status < old_status:
+        raise ModelUpdateError("Le statut ne peut pas régresser en version mineure.")
+    if new == major and new_status > old_status:
+        raise ModelUpdateError("Le statut ne peut pas progresser en version majeure.")
+    if new == version and info.status != "DRAFT":
+        raise ModelUpdateError("Une nouvelle VERSION doit commencer en DRAFT.")
+    return True
 
 
 class ModelRepository:
@@ -36,9 +90,7 @@ class ModelRepository:
     def create(self, document: ModelDocument, dry_run: bool = False) -> str:
         """Crée un modèle ou simule sa création sans persistance."""
         model_id = document.model.id or str(uuid4())
-        data = document.model_dump(mode="json", exclude={"model"})
         info = document.model
-        metadata = info.metadata
         try:
             if self.session.get(Model, model_id) is not None:
                 raise ModelAlreadyExistsError(
@@ -50,15 +102,7 @@ class ModelRepository:
                 ModelVersion(
                     model_id=model_id,
                     version=info.version,
-                    name=info.name,
-                    description=info.description,
-                    status=info.status,
-                    archived=info.archived,
-                    manager=metadata.manager,
-                    author=metadata.author,
-                    created_at=metadata.created_at,
-                    updated_at=metadata.updated_at,
-                    document=data,
+                    **_version_values(document),
                 )
             )
             self.session.flush()
@@ -77,3 +121,52 @@ class ModelRepository:
             self.session.rollback()
             raise
         return model_id
+
+    def update(self, document: ModelDocument, dry_run: bool = False) -> str:
+        """Met à jour la dernière version ou crée sa successeure.
+
+        Args:
+            document: Document décrivant la version souhaitée.
+            dry_run: Annule les modifications après vérification.
+
+        Returns:
+            Identifiant du modèle.
+
+        Raises:
+            ModelNotFoundError: Si le modèle n'existe pas.
+            ModelUpdateError: Si la transition est interdite.
+        """
+        info = document.model
+        if info.id is None:
+            raise ModelUpdateError("L'identifiant du modèle est obligatoire.")
+        try:
+            # Le verrou d'écriture SQLite protège la lecture et la transition concurrente.
+            locked = self.session.execute(
+                update(Model).where(Model.id == info.id).values(id=Model.id)
+            )
+            if locked.rowcount == 0:
+                raise ModelNotFoundError("Modèle introuvable.")
+            versions = list(self.session.scalars(
+                select(ModelVersion).where(ModelVersion.model_id == info.id)
+            ))
+            if not versions:
+                raise ModelUpdateError("Le modèle ne possède aucune version.")
+            current = max(versions, key=lambda item: tuple(map(int, item.version.split(".")))
+            )
+            if _is_new_version(current, document):
+                current.archived = True
+                self.session.add(ModelVersion(
+                    model_id=info.id, version=info.version, **_version_values(document)
+                ))
+            else:
+                for key, value in _version_values(document).items():
+                    setattr(current, key, value)
+            self.session.flush()
+            if dry_run:
+                self.session.rollback()
+            else:
+                self.session.commit()
+        except (SQLAlchemyError, ModelNotFoundError, ModelUpdateError):
+            self.session.rollback()
+            raise
+        return info.id

@@ -300,6 +300,133 @@ def test_model_routes_create_validate_and_dry_run(
         assert len(list(model_session.scalars(select(ModelVersion)))) == 1
 
 
+@pytest.mark.parametrize(
+    ("old_status", "new_version", "new_status", "allowed"),
+    [
+        ("DRAFT", "1.0.0", "AUTONOMOUS", True),
+        ("TEST", "1.0.0", "DRAFT", False),
+        ("DRAFT", "1.0.1", "TEST", True),
+        ("DRAFT", "1.0.1", "AUTONOMOUS", True),
+        ("TEST", "1.0.1", "DRAFT", False),
+        ("AUTONOMOUS", "1.1.0", "DRAFT", True),
+        ("TEST", "1.1.0", "TEST", True),
+        ("TEST", "1.1.0", "SURVEY", False),
+        ("AUTONOMOUS", "2.0.0", "DRAFT", True),
+        ("TEST", "2.0.0", "TEST", False),
+        ("DRAFT", "1.0.2", "DRAFT", False),
+        ("DRAFT", "1.2.0", "DRAFT", False),
+        ("DRAFT", "0.9.9", "DRAFT", False),
+    ],
+)
+def test_update_version_and_status_rules(
+    document: dict[str, Any], model_session: Session,
+    old_status: str, new_version: str, new_status: str, allowed: bool,
+) -> None:
+    """Applique les transitions de version et de statut à la dernière version."""
+    document["model"].update(id="model", version="1.0.0", status=old_status)
+    repository = model_repository.ModelRepository(model_session)
+    repository.create(ModelDocument.model_validate(document))
+    document["model"].update(version=new_version, status=new_status, name="Modifié")
+    updated = ModelDocument.model_validate(document)
+    if not allowed:
+        with pytest.raises(model_repository.ModelUpdateError):
+            repository.update(updated)
+        assert model_session.get(ModelVersion, ("model", "1.0.0")).archived is False
+        assert len(list(model_session.scalars(select(ModelVersion)))) == 1
+        return
+    assert repository.update(updated) == "model"
+    previous = model_session.get(ModelVersion, ("model", "1.0.0"))
+    selected = model_session.get(ModelVersion, ("model", new_version))
+    assert previous is not None and selected is not None
+    assert selected.to_document() == updated.model_dump(mode="json")
+    assert previous.archived is (new_version != "1.0.0")
+
+
+def test_update_archived_versions_and_simulation(
+    document: dict[str, Any], model_session: Session
+) -> None:
+    """Protège l'historique et annule l'archivage et la création en simulation."""
+    document["model"].update(id="model", version="1.0.0", archived=True)
+    repository = model_repository.ModelRepository(model_session)
+    repository.create(ModelDocument.model_validate(document))
+    with pytest.raises(model_repository.ModelUpdateError, match="archivée"):
+        repository.update(ModelDocument.model_validate(document))
+    document["model"].update(version="1.0.1", archived=True)
+    with pytest.raises(model_repository.ModelUpdateError, match="archivée"):
+        repository.update(ModelDocument.model_validate(document))
+    document["model"]["archived"] = False
+    repository.update(ModelDocument.model_validate(document), dry_run=True)
+    assert model_session.get(ModelVersion, ("model", "1.0.1")) is None
+    repository.update(ModelDocument.model_validate(document))
+    document["model"].update(version="1.0.2", name="Suivant")
+    repository.update(ModelDocument.model_validate(document), dry_run=True)
+    assert model_session.get(ModelVersion, ("model", "1.0.1")).archived is False
+    assert model_session.get(ModelVersion, ("model", "1.0.2")) is None
+    document["model"].update(version="1.0.1", archived=True)
+    repository.update(ModelDocument.model_validate(document), dry_run=True)
+    assert model_session.get(ModelVersion, ("model", "1.0.1")).archived is False
+    repository.update(ModelDocument.model_validate(document))
+    assert model_session.get(ModelVersion, ("model", "1.0.1")).archived is True
+    document["model"].update(version="1.0.0", archived=False)
+    with pytest.raises(model_repository.ModelUpdateError):
+        repository.update(ModelDocument.model_validate(document))
+
+
+def test_update_rolls_back_archiving_on_storage_error(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une erreur de stockage ne laisse pas la version précédente archivée."""
+    document["model"].update(id="model", version="1.0.0")
+    repository = model_repository.ModelRepository(model_session)
+    repository.create(ModelDocument.model_validate(document))
+    document["model"]["version"] = "1.0.1"
+
+    def fail_flush() -> None:
+        raise SQLAlchemyError("Erreur de stockage")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(model_session, "flush", fail_flush)
+        with pytest.raises(SQLAlchemyError):
+            repository.update(ModelDocument.model_validate(document))
+    previous = model_session.get(ModelVersion, ("model", "1.0.0"))
+    assert previous is not None and previous.archived is False
+    assert model_session.get(ModelVersion, ("model", "1.0.1")) is None
+
+
+def test_update_route_errors_and_persistence(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Vérifie l'authentification, les erreurs API et la mise à jour complète."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    app = get_app()
+
+    def override_session() -> Iterator[Session]:
+        yield model_session
+
+    app.dependency_overrides[get_session] = override_session
+    headers = {"Authorization": "Bearer model-test-token"}
+    with TestClient(app) as client:
+        assert client.put("/model", json=document).status_code == 401
+        assert client.put("/model", json=document, headers=headers).status_code == 422
+        document["model"]["id"] = "model"
+        assert client.put("/model", json=document, headers=headers).status_code == 404
+        assert client.post("/model", json=document, headers=headers).status_code == 201
+        document["model"].update(version="0.1.2", name="Invalide")
+        assert client.put("/model", json=document, headers=headers).status_code == 409
+        document["model"].update(version="0.1.1", status="TEST", name="Modifié")
+        simulated = client.put("/model?dry_run=true", json=document, headers=headers)
+        assert simulated.json() == {"id": "model", "dry_run": True}
+        assert client.get("/model/model", headers=headers).json()["document"]["model"]["version"] \
+            == "0.1.0"
+        response = client.put("/model", json=document, headers=headers)
+        assert response.status_code == 200
+        assert response.json() == {"id": "model", "dry_run": False}
+        assert client.get("/model/model", headers=headers).json()["document"] \
+            == ModelDocument.model_validate(document).model_dump(mode="json")
+        previous = client.get("/model/model?version=0.1.0", headers=headers).json()
+        assert previous["document"]["model"]["archived"] is True
+
+
 def test_creation_persists_generated_uuid(document: dict[str, Any], model_session: Session) -> None:
     """Enregistre l'identité, les métadonnées et le contenu JSONB sans duplication."""
     model_id = (

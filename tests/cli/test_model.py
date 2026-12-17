@@ -186,6 +186,51 @@ def test_create_dispatches_modes( # pylint: disable=R0913,R0917
     request.assert_called_once_with("POST", endpoint, {"model": {"created_at": "2026-12-04"}})
 
 
+@pytest.mark.parametrize(
+    ("options", "method", "endpoint", "response", "expected"),
+    [
+        ([], "PUT", "/model", {"id": "model-id"}, "model-id"),
+        (["--validate"], "POST", "/model/validate", {"valid": True}, "Modèle valide."),
+        (["--dry-run"], "PUT", "/model?dry_run=true", {"id": "model-id"}, "model-id"),
+        (
+            ["--validate", "--dry-run"], "PUT", "/model?dry_run=true",
+            {"id": "model-id"}, "model-id",
+        ),
+    ],
+)
+def test_update_dispatches_modes( # pylint: disable=R0913,R0917
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: list[str], method: str,
+    endpoint: str, response: dict[str, Any], expected: str,
+) -> None:
+    """Transmet le fichier et les options de mise à jour à l'API appropriée."""
+    model_file = tmp_path / "model.json"
+    model_file.write_text('{"model": {"id": "model-id"}}', encoding="utf-8")
+    request = Mock(return_value=response)
+    monkeypatch.setattr(model_commands, "_request", request)
+    output = runner.invoke(app, ["model", "update", str(model_file), *options])
+    assert output.exit_code == 0, output.output
+    assert output.stdout.strip() == expected
+    request.assert_called_once_with(method, endpoint, {"model": {"id": "model-id"}})
+
+
+def test_update_displays_missing_identifier_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Affiche le détail de l'erreur API lorsque l'identifiant manque."""
+    model_file = tmp_path / "model.json"
+    model_file.write_text('{"model": {}}', encoding="utf-8")
+    response = Mock(spec=requests.Response)
+    response.status_code = 422
+    response.json.return_value = {"detail": "L'identifiant du modèle est obligatoire."}
+    monkeypatch.setattr(model_commands, "service_connection", Mock(return_value=("core", "token")))
+    monkeypatch.setattr(
+        model_commands, "send_request", Mock(side_effect=requests.HTTPError(response=response))
+    )
+    result = runner.invoke(app, ["model", "update", str(model_file)])
+    assert result.exit_code == 1
+    assert "L'identifiant du modèle est obligatoire." in result.stderr
+
+
 @pytest.mark.parametrize("content", ["[", "[]", "model: [", "value: .nan"])
 def test_create_rejects_invalid_yaml(
     monkeypatch: pytest.MonkeyPatch,
@@ -259,6 +304,43 @@ def test_list_colors_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
         else:
             assert color is not None
             assert color.get_truecolor() == Color.parse(color_name).get_truecolor()
+
+
+@pytest.mark.parametrize("option", ["--json", "--yaml"])
+@pytest.mark.parametrize(
+    "models",
+    [
+        [],
+        [
+            {"id": "id", "name": "[red]Modèle[/red]", "version": "0.1.0",
+             "status": "DRAFT", "archived": False},
+            {"id": "autre", "name": "Autre", "version": "1.0.0",
+             "status": "TEST", "archived": True},
+        ],
+    ],
+)
+def test_list_exports_models(
+    monkeypatch: pytest.MonkeyPatch, option: str, models: list[dict[str, object]]
+) -> None:
+    """Exporte une liste complète, vide ou non, sans texte supplémentaire."""
+    request = Mock(return_value=models)
+    monkeypatch.setattr(model_commands, "_request", request)
+    result = runner.invoke(app, ["model", "ls", option])
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout) if option == "--json" else yaml.safe_load(result.stdout)
+    assert parsed == models
+    request.assert_called_once_with("GET", "/model")
+
+
+def test_list_rejects_conflicting_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse les formats simultanés sans interroger le Core."""
+    request = Mock()
+    monkeypatch.setattr(model_commands, "_request", request)
+    result = runner.invoke(app, ["model", "ls", "--json", "--yaml"])
+    assert result.exit_code != 0
+    assert result.stdout == ""
+    request.assert_not_called()
 
 
 def test_validate_affiche_toutes_les_erreurs_sans_donnees(
