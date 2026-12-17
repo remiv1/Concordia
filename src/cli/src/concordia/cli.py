@@ -15,6 +15,7 @@ import typer
 from platformdirs import user_config_dir
 
 from .commands import config_app, health_app, model_app, ports_app
+from .output import console
 
 CONFIG_DIR = Path(user_config_dir("concordia-cli", "Concordia"))
 CONFIG_FILE = CONFIG_DIR / "config.toml"
@@ -36,10 +37,11 @@ def show_version(value: bool) -> bool:
         mail = name_mail[1].strip()
         version_str = version("concordia_cli")
         url = metadata("concordia-cli")["Project-URL"]
-        print(f"Concorida-CLI                {" " * 20}{version_str}")
-        print(f"Developped and maintained by {" " * 20}{name}")
-        print(f"Read more in                 {" " * 20}{url}")
-        print(f"Contact for more at          {" " * 20}{mail}")
+        output = console()
+        output.print(f"Concorida-CLI                {" " * 20}{version_str}")
+        output.print(f"Developped and maintained by {" " * 20}{name}")
+        output.print(f"Read more in                 {" " * 20}{url}")
+        output.print(f"Contact for more at          {" " * 20}{mail}")
         raise typer.Exit()
     return value
 

@@ -29,6 +29,10 @@ class ModelRepository:
             )
         )
 
+    def get(self, model_id: str) -> Model | None:
+        """Retourne le modèle associé à son identifiant."""
+        return self.session.get(Model, model_id)
+
     def create(self, document: ModelDocument, dry_run: bool = False) -> str:
         """Crée un modèle ou simule sa création sans persistance."""
         model_id = document.model.id or str(uuid4())

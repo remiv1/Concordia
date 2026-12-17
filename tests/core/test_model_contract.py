@@ -320,6 +320,49 @@ def test_creation_persists_generated_uuid(document: dict[str, Any], model_sessio
     ).scalar_one() == "blob"
 
 
+def test_get_model_versions_and_complete_document(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retourne la version sémantique demandée et signale les absences."""
+    document["model"]["id"] = "my-model"
+    model_repository.ModelRepository(model_session).create(ModelDocument.model_validate(document))
+    original = model_session.get(ModelVersion, ("my-model", "0.1.0"))
+    assert original is not None
+    for version in ("0.9.0", "0.10.0"):
+        model_session.add(ModelVersion(
+            model_id="my-model", version=version, name=version,
+            description=original.description, status=original.status, archived=original.archived,
+            manager=original.manager, author=original.author, created_at=original.created_at,
+            updated_at=original.updated_at, document=deepcopy(original.document),
+        ))
+    model_session.commit()
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    app = get_app()
+
+    def override_session() -> Iterator[Session]:
+        yield model_session
+
+    app.dependency_overrides[get_session] = override_session
+    headers = {"Authorization": "Bearer model-test-token"}
+    with TestClient(app) as client:
+        assert client.get("/model/my-model").status_code == 401
+        response = client.get("/model/my-model", headers=headers)
+        assert response.status_code == 200
+        assert set(response.json()["versions"]) == {"0.1.0", "0.9.0", "0.10.0"}
+        expected = deepcopy(document)
+        expected["model"]["version"] = "0.10.0"
+        expected["model"]["name"] = "0.10.0"
+        assert response.json()["document"] == ModelDocument.model_validate(expected).model_dump(
+            mode="json"
+        )
+        selected = client.get("/model/my-model?version=0.1.0", headers=headers)
+        assert selected.json()["document"] == ModelDocument.model_validate(document).model_dump(
+            mode="json"
+        )
+        assert client.get("/model/absent", headers=headers).status_code == 404
+        assert client.get("/model/my-model?version=9.0.0", headers=headers).status_code == 404
+
+
 def test_creation_rolls_back_identity_when_version_insert_fails(
     document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

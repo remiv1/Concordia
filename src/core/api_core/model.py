@@ -49,3 +49,18 @@ def list_models(session: SessionDep) -> list[dict[str, str | bool]]:
         }
         for model in ModelRepository(session).list_models()
     ]
+
+
+@router.get("/{model_id:path}")
+def get_model(
+    model_id: str, session: SessionDep, version: str | None = None
+) -> dict[str, Any]:
+    """Retourne le document demandé et les versions disponibles."""
+    model = ModelRepository(session).get(model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Modèle introuvable.")
+    try:
+        document = model.to_document(version)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail="Version du modèle introuvable.") from error
+    return {"versions": [item.version for item in model.versions], "document": document}

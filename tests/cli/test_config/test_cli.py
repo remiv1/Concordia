@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 from typer.testing import CliRunner
@@ -122,7 +123,28 @@ def test_erase_reports_keyring_failure_after_reset(
 
     assert result.exit_code == 1
     assert calls == ["reset", "stdr", "cnfg"]
-    assert "cnfg" in result.output
+    assert result.stdout == ""
+    assert "cnfg" in result.stderr
+
+
+def test_show_preserves_markup_in_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Conserve les adresses contenant des crochets en JSON et en tableau."""
+    address = "[red]serveur[/red]"
+
+    def fake_load_config() -> dict[str, Any]:
+        return {"addresses": {"core": address}, "ports": {}}
+
+    monkeypatch.setattr(show_commands, "load_config", fake_load_config)
+    monkeypatch.setattr(show_commands, "get_token", Mock(return_value=None))
+
+    json_result = runner.invoke(show_commands.show_app, ["--json"])
+    assert json_result.exit_code == 0, json_result.output
+    assert json.loads(json_result.stdout)["addresses"]["core"] == address
+    assert json_result.stderr == ""
+
+    table_result = runner.invoke(show_commands.show_app)
+    assert table_result.exit_code == 0, table_result.output
+    assert address in table_result.stdout
 
 
 def test_erase_can_be_cancelled(

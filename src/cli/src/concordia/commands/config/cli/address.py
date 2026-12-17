@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import typer
-from rich.console import Console
 
+from ....output import console
 from ..storage import load_config, save_config
 
 address_app = typer.Typer(
@@ -43,4 +43,4 @@ def set_addresses(
     config["addresses"].update(updates)
     save_config(config)
 
-    Console().print("[green]Adresses mises à jour.[/green]")
+    console().print("Adresses mises à jour.", style="green")

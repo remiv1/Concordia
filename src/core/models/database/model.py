@@ -20,6 +20,30 @@ class Model(Base): # pylint: disable=R0903
         "ModelVersion", back_populates="model", cascade="all, delete-orphan"
     )
 
+    def to_document(self, version: str | None = None) -> dict[str, Any]:
+        """Reconstruit la version demandée ou la dernière version sémantique.
+
+        Args:
+            version: Version à sélectionner, ou None pour la plus récente.
+
+        Returns:
+            Document déclaratif complet.
+
+        Raises:
+            KeyError: Si la version demandée ou une version quelconque est absente.
+        """
+        if version is None:
+            if not self.versions:
+                raise KeyError(self.id)
+            selected = max(
+                self.versions, key=lambda item: tuple(int(part) for part in item.version.split("."))
+            )
+        else:
+            selected = next((item for item in self.versions if item.version == version), None)
+            if selected is None:
+                raise KeyError(version)
+        return selected.to_document()
+
     def to_dict(self) -> dict[str, Any]:
         """Convertit le modèle en dictionnaire."""
         return {

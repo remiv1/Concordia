@@ -78,7 +78,8 @@ def test_input_command_posts_encoded_file_and_prints_id(
     )
 
     assert result.exit_code == 0, result.output
-    assert result.output.strip() == INPUT_ID
+    assert result.stdout == f"{INPUT_ID}\n"
+    assert result.stderr == ""
     assert requests_made == [
         (
             "http://127.0.0.9:49270/input/submit",
@@ -128,7 +129,8 @@ def test_input_command_rejects_missing_token(
     )
 
     assert result.exit_code == 1
-    assert "token standard" in result.output
+    assert result.stdout == ""
+    assert "token standard" in result.stderr
 
 
 def test_input_command_rejects_multiple_format_options() -> None:

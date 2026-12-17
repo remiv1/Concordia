@@ -7,6 +7,7 @@ import requests
 import typer
 from keyring.errors import NoKeyringError
 
+from ..output import console
 from .config.cli.token import KeyringAccessError, get_token
 from .config.storage import load_config
 
@@ -19,7 +20,7 @@ def exit_with_error(message: str) -> NoReturn:
     Args:
         message: Message à afficher.
     """
-    typer.echo(message, err=True)
+    console(error=True).print(message, style="red")
     raise typer.Exit(code=1)
 
 

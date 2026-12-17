@@ -4,10 +4,10 @@ from __future__ import annotations
 from typing import cast
 
 import typer
-from rich.console import Console
 from rich.table import Table
 import keyring.errors
 
+from ....output import console
 from ..storage import load_config
 from .token import KeyringAccessError, TokenID, get_token
 
@@ -36,9 +36,9 @@ def show(json_output: bool = typer.Option(
         "stdr": token_status("stdr"),
         "cnfg": token_status("cnfg"),
     }
-    console = Console()
+    output = console()
     if json_output:
-        console.print_json(data=config)
+        output.print_json(data=config)
         return
 
     table = Table(title="Configuration Concordia CLI", expand=True)
@@ -53,4 +53,4 @@ def show(json_output: bool = typer.Option(
         else:
             table.add_row("secrets", str(section), str(values))
 
-    console.print(table)
+    output.print(table)

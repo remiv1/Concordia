@@ -1,6 +1,9 @@
 """Tests des commandes de santé de la CLI Concordia."""
 from __future__ import annotations
 
+import json
+from unittest.mock import Mock
+
 import pytest
 import requests
 from typer.testing import CliRunner
@@ -44,7 +47,7 @@ def test_health_checks_selected_services(
         port: int,
     ) -> tuple[str, str, str]:
         calls.append((service, address, port))
-        return service, "OK", "[green]Service opérationnel[/green]"
+        return service, "OK", "Service opérationnel"
 
     monkeypatch.setattr(health_commands, "load_config", fake_load_config)
     monkeypatch.setattr(health_commands, "check_health", fake_check_health)
@@ -70,7 +73,7 @@ def test_health_checks_selected_services(
 @pytest.mark.parametrize(
     ("status_code", "expected"),
     [
-        (200, ("IA", "OK", "[green]Service opérationnel[/green]")),
+        (200, ("IA", "OK", "Service opérationnel")),
         (503, ("IA", "Erreur", "Code de statut: 503")),
     ],
 )
@@ -96,16 +99,16 @@ def test_check_health_reports_http_status(
     [
         (
             requests.ConnectionError("détail réseau verbeux"),
-            "[red]Instance injoignable sur 127.0.0.1:39272. "
-            "Vérifiez qu'elle est démarrée et accessible.[/red]",
+            "Instance injoignable sur 127.0.0.1:39272. "
+            "Vérifiez qu'elle est démarrée et accessible.",
         ),
         (
             requests.Timeout("délai réseau"),
-            "[red]Délai dépassé en contactant l'instance sur 127.0.0.1:39272.[/red]",
+            "Délai dépassé en contactant l'instance sur 127.0.0.1:39272.",
         ),
         (
             requests.RequestException("détail interne"),
-            "[red]Échec de la requête health vers 127.0.0.1:39272.[/red]",
+            "Échec de la requête health vers 127.0.0.1:39272.",
         ),
     ],
 )
@@ -126,3 +129,26 @@ def test_check_health_reports_clear_request_errors(
         "Erreur",
         expected_details,
     )
+
+
+def test_health_json_preserves_external_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Produit du JSON valide sans interpréter ou couper les valeurs externes."""
+    address = "[red]" + "a" * 100 + "[/red]"
+
+    def fake_load_config() -> dict[str, dict[str, str | int]]:
+        return {
+            "addresses": {"core": address},
+            "ports": {"ia": 1, "config": 2, "core": 3, "input": 4, "output": 5},
+        }
+
+    monkeypatch.setattr(health_commands, "load_config", fake_load_config)
+
+    monkeypatch.setattr(health_commands.requests, "get", Mock(side_effect=requests.Timeout()))
+    result = runner.invoke(health_commands.health_app, ["--json"])
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    data = json.loads(result.stdout)
+    assert set(data) == {"IA", "Config", "Core", "Input", "Output"}
+    assert data["Core"] == [
+        "Core", "Erreur", f"Délai dépassé en contactant l'instance sur {address}:3."
+    ]

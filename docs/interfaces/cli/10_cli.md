@@ -59,6 +59,8 @@ concordia [--help|--version/-v]
 
 La commande `concordia config cli erase` restaure les valeurs par défaut de la configuration et supprime les tokens du trousseau utilisateur. Elle demande une confirmation, sauf avec `--yes`. Les ports configurables doivent être compris entre 1 et 65535 ; seules les options fournies sont modifiées.
 
+Les résultats sont affichés sur la sortie standard et les erreurs sur la sortie d'erreur. Les sorties JSON restent exploitables par les scripts ; les identifiants et les chemins retournés seuls ne sont pas décorés.
+
 > _**Lors du run, `<data>` peut être soit `<input_uuid>,<input_uuid>` ou `<contractual_json>`.
 
 Cela pourrait ressembler à :
@@ -159,7 +161,9 @@ La commande `concordia model template <répertoire>` crée `model.yml` par défa
 
 `concordia model create <fichier>` accepte les fichiers `.yaml`, `.yml` et `.json`. L'identifiant fourni est conservé ; s'il est absent ou nul, un UUID est généré. La création est refusée si cet identifiant existe déjà, quelle que soit la version : une modification relève de `model update`. En cas de succès, la commande affiche l'identifiant du modèle.
 
-`concordia model ls` affiche l'identifiant, le nom, la version, le statut et l'état d'archivage des modèles enregistrés.
+`concordia model ls` affiche sous forme de tableau l'identifiant, le nom, la version, le statut et l'état d'archivage des modèles enregistrés.
+
+`concordia model get <identifiant>` affiche le document complet avec Rich. Avec `--json` ou `--yaml`, la sortie standard contient uniquement le document dans le format choisi et peut être redirigée vers un fichier. Ces options sont exclusives. En présence de plusieurs versions, un choix est proposé sur la sortie d'erreur lorsque l'entrée est interactive ; sinon, la version sémantique la plus récente est utilisée. L'option `--version <version>` sélectionne directement une version.
 
 ### Mise à jour
 

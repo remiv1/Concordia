@@ -2,18 +2,32 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote, urlencode
 
 import requests
 import typer
 import yaml
+from rich.table import Table
+from rich.text import Text
+from rich.prompt import Prompt
+from rich.syntax import Syntax
+
+from ..output import console
 from ._common import exit_with_error as _exit_with_error
 from ._common import send_request, service_connection
 
 model_app = typer.Typer(no_args_is_help=True, help="Gestion des modèles de réconciliation")
 
 _INVALID_RESPONSE = "Réponse invalide du service Core."
+_STATUS_COLORS = {
+    "DRAFT": "red",
+    "TEST": "orange1",
+    "SURVEY": "yellow",
+    "AUTONOMOUS": "green",
+}
 _TEMPLATE: dict[str, Any] = {
     "model": {
         "id": None,
@@ -50,25 +64,38 @@ ModelLoader.yaml_implicit_resolvers = {
 }
 
 
+def _format_validation_location(location: list[object]) -> str:
+    parts: list[str] = []
+    for part in location:
+        if part == "body":
+            continue
+        if isinstance(part, int):
+            parts.append(f"[{part}]")
+        else:
+            parts.append(f".{part}" if parts else str(part))
+    return "".join(parts) or "document"
+
+
+def _format_validation_error(item: object) -> str | None:
+    if not isinstance(item, dict):
+        return None
+    entry = cast(dict[str, object], item)
+    message = entry.get("msg")
+    location = entry.get("loc")
+    if not isinstance(message, str) or not isinstance(location, list):
+        return None
+    path = _format_validation_location(cast(list[object], location))
+    return f"- {path} : {message}"
+
+
 def _format_validation_errors(detail: object) -> str:
     if not isinstance(detail, list):
         return "Modèle invalide : détails de validation indisponibles."
     messages: list[str] = []
     for item in cast(list[object], detail):
-        if not isinstance(item, dict):
-            continue
-        entry = cast(dict[str, object], item)
-        message = entry.get("msg")
-        location = entry.get("loc")
-        if isinstance(message, str) and isinstance(location, list):
-            parts = [
-                f"[{part}]" if isinstance(part, int) else
-                (f".{part}" if index else str(part))
-                for index, part in enumerate(
-                    part for part in cast(list[object], location) if part != "body"
-                )
-            ]
-            messages.append(f"- {''.join(parts) or 'document'} : {message}")
+        message = _format_validation_error(item)
+        if message is not None:
+            messages.append(message)
     if messages:
         return "Modèle invalide :\n" + "\n".join(messages)
     return "Modèle invalide : détails de validation indisponibles."
@@ -123,7 +150,7 @@ def template(
         _exit_with_error(f"Le fichier existe déjà : {destination}")
     except OSError:
         _exit_with_error(f"Impossible d'écrire le template : {destination}")
-    typer.echo(str(destination))
+    console().print(str(destination))
 
 
 def _read_document(file_path: Path) -> dict[str, Any]:
@@ -166,12 +193,12 @@ def create(
     if validate and not dry_run:
         if response_data.get("valid") is not True:
             _exit_with_error(_INVALID_RESPONSE)
-        typer.echo("Modèle valide.")
+        console().print("Modèle valide.", style="green")
     else:
         model_id = response_data.get("id")
         if not isinstance(model_id, str) or not model_id:
             _exit_with_error(_INVALID_RESPONSE)
-        typer.echo(model_id)
+        console().print(model_id)
 
 
 @model_app.command("ls")
@@ -188,12 +215,78 @@ def list_models() -> None:
     ):
         _exit_with_error(_INVALID_RESPONSE)
     if not models:
-        typer.echo("Aucun modèle enregistré.")
+        console().print("Aucun modèle enregistré.")
         return
-    typer.echo("ID\tNOM\tVERSION\tSTATUT\tARCHIVÉ")
+    table = Table()
+    for column in ("ID", "NOM", "VERSION", "STATUT", "ARCHIVÉ"):
+        if column == "ID":
+            table.add_column(column, style="cyan", no_wrap=True)
+        elif column == "VERSION":
+            table.add_column(column, style="green")
+        else:
+            table.add_column(column)
     for model in models:
         model_data = cast(dict[str, object], model)
-        typer.echo(
-            f"{model_data['id']}\t{model_data['name']}\t{model_data['version']}\t"
-            f"{model_data['status']}\t{model_data['archived']}"
+        status = str(model_data["status"])
+        table.add_row(
+            str(model_data["id"]),
+            str(model_data["name"]),
+            str(model_data["version"]),
+            Text(status, style=_STATUS_COLORS.get(status, "")),
+            str(model_data["archived"]),
         )
+    console().print(table)
+
+
+def _fetch_model(path: str, selected_version: str | None) -> tuple[list[str], dict[str, Any]]:
+    query = f"?{urlencode({'version': selected_version})}" if selected_version is not None else ""
+    result = _request("GET", path + query)
+    if not isinstance(result, dict):
+        _exit_with_error(_INVALID_RESPONSE)
+    data = cast(dict[str, Any], result)
+    versions: object = data.get("versions")
+    document: object = data.get("document")
+    if not isinstance(versions, list) or not versions or not isinstance(document, dict):
+        _exit_with_error(_INVALID_RESPONSE)
+    version_items = cast(list[object], versions)
+    document_data = cast(dict[str, Any], document)
+    info: object = document_data.get("model")
+    if not all(isinstance(item, str) and item for item in version_items) or not isinstance(info, dict):
+        _exit_with_error(_INVALID_RESPONSE)
+    model_info = cast(dict[str, object], info)
+    actual_version = model_info.get("version")
+    if actual_version not in version_items or (
+        selected_version is not None and actual_version != selected_version
+    ):
+        _exit_with_error(_INVALID_RESPONSE)
+    return cast(list[str], version_items), document_data
+
+
+@model_app.command("get")
+def get_model(
+    model_id: str = typer.Argument(..., help="Identifiant du modèle."),
+    version: str | None = typer.Option(None, "--version", help="Version du modèle."),
+    json_output: bool = typer.Option(False, "--json", help="Affiche le document en JSON."),
+    yaml_output: bool = typer.Option(False, "--yaml", help="Affiche le document en YAML."),
+) -> None:
+    """Affiche ou exporte un modèle enregistré."""
+    if json_output and yaml_output:
+        raise typer.BadParameter("Choisissez un seul format : --json ou --yaml.")
+    path = f"/model/{quote(model_id, safe='')}"
+    versions, document = _fetch_model(path, version)
+    if version is None and len(versions) > 1 and sys.stdin.isatty():
+        selected = Prompt.ask(
+            "Choisissez une version",
+            choices=versions,
+            default=document["model"]["version"],
+            console=console(error=True),
+        )
+        if selected != document["model"]["version"]:
+            _, document = _fetch_model(path, selected)
+    if json_output:
+        typer.echo(json.dumps(document, ensure_ascii=False, indent=2))
+    elif yaml_output:
+        typer.echo(yaml.safe_dump(document, allow_unicode=True, sort_keys=False), nl=False)
+    else:
+        content = json.dumps(document, ensure_ascii=False, indent=2)
+        console().print(Syntax(content, "json", word_wrap=True))

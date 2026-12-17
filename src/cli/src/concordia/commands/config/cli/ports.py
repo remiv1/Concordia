@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import typer
-from rich.console import Console
 
+from ....output import console
 from ..storage import load_config, save_config
 
 ports_app = typer.Typer(
@@ -64,4 +64,4 @@ def set_ports(
     config["ports"].update(updates)
     save_config(config)
 
-    Console().print("[green]Ports mis à jour.[/green]")
+    console().print("Ports mis à jour.", style="green")

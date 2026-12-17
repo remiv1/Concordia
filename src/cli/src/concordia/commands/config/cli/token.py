@@ -11,6 +11,7 @@ import keyring
 from keyring.errors import NoKeyringError, PasswordDeleteError
 import typer
 
+from ....output import console
 from ..elevation import is_windows, is_macos
 
 TokenID = Literal["stdr", "cnfg"]
@@ -147,7 +148,7 @@ def _prompt_token(token_id: TokenID) -> None:
         set_token(token, token_id=token_id)
     except (KeyringAccessError, NoKeyringError) as error:
         raise typer.BadParameter("Impossible d'accéder au trousseau utilisateur.") from error
-    typer.echo(f"Token {token_id} enregistré avec succès.")
+    console().print(f"Token {token_id} enregistré avec succès.", style="green")
 
 
 @token_app.command("stdr")

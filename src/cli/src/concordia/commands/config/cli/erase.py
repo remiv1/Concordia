@@ -5,8 +5,8 @@ import subprocess
 
 import typer
 from keyring.errors import KeyringError
-from rich.console import Console
 
+from ....output import console
 from ..storage import reset_config
 from .token import TokenID, delete_token
 
@@ -40,14 +40,15 @@ def erase(
         except (KeyringError, OSError, RuntimeError, subprocess.SubprocessError):
             failed_tokens.append(token_id)
 
-    console = Console()
     if failed_tokens:
-        console.print(
-            "[yellow]Configuration restaurée, mais certains tokens "
-            "n'ont pas pu être supprimés.[/yellow]"
+        output = console(error=True)
+        output.print(
+            "Configuration restaurée, mais certains tokens "
+            "n'ont pas pu être supprimés.",
+            style="yellow",
         )
         for token_id in failed_tokens:
-            console.print(f"[red]Échec de suppression du token {token_id}.[/red]")
+            output.print(f"Échec de suppression du token {token_id}.", style="red")
         raise typer.Exit(code=1)
 
-    console.print("[green]Configuration restaurée et tokens supprimés.[/green]")
+    console().print("Configuration restaurée et tokens supprimés.", style="green")

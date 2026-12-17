@@ -9,9 +9,10 @@ import json
 
 import requests
 import typer
-from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
+from ..output import console
 from .config.storage import load_config
 
 health_app = typer.Typer(
@@ -24,26 +25,26 @@ def check_health(service: str, address: str, port: int) -> tuple[str, str, str]:
     try:
         response = requests.get(f"http://{address}:{port}/health", timeout=5) # NOSONAR
         if response.status_code == 200:
-            return (service, "OK", "[green]Service opérationnel[/green]")
+            return (service, "OK", "Service opérationnel")
         return (service, "Erreur", f"Code de statut: {response.status_code}")
     except requests.Timeout:
         return (
             service,
             "Erreur",
-            f"[red]Délai dépassé en contactant l'instance sur {address}:{port}.[/red]",
+            f"Délai dépassé en contactant l'instance sur {address}:{port}.",
         )
     except requests.ConnectionError:
         return (
             service,
             "Erreur",
-            f"[red]Instance injoignable sur {address}:{port}. "
-            "Vérifiez qu'elle est démarrée et accessible.[/red]",
+            f"Instance injoignable sur {address}:{port}. "
+            "Vérifiez qu'elle est démarrée et accessible.",
         )
     except requests.RequestException:
         return (
             service,
             "Erreur",
-            f"[red]Échec de la requête health vers {address}:{port}.[/red]",
+            f"Échec de la requête health vers {address}:{port}.",
         )
 
 
@@ -84,7 +85,7 @@ def health(
     config = load_config()
     address = str(config["addresses"].get("core", "localhost"))
     ports = config["ports"]
-    console = Console()
+    output = console()
     table = Table(title="Etat de santé des ports", expand=True)
     table.add_column("Service", style="cyan")
     table.add_column("Statut", style="green")
@@ -92,19 +93,19 @@ def health(
 
     if not any([_ai, _config, _core, _input, _output]):
         _ai = _config = _core = _input = _output = True
-    if _ai:
-        table.add_row(*check_health("IA", address, int(ports["ia"])))
-    if _config:
-        table.add_row(*check_health("Config", address, int(ports["config"])))
-    if _core:
-        table.add_row(*check_health("Core", address, int(ports["core"])))
-    if _input:
-        table.add_row(*check_health("Input", address, int(ports["input"])))
-    if _output:
-        table.add_row(*check_health("Output", address, int(ports["output"])))
+    for enabled, service, port in (
+        (_ai, "IA", "ia"),
+        (_config, "Config", "config"),
+        (_core, "Core", "core"),
+        (_input, "Input", "input"),
+        (_output, "Output", "output"),
+    ):
+        if enabled:
+            name, status, details = check_health(service, address, int(ports[port]))
+            table.add_row(name, status, Text(details, style="green" if status == "OK" else "red"))
 
     if json_output:
-        console.print(json.dumps({
+        output.print(json.dumps({
             "IA": check_health("IA", address, int(ports["ia"])),
             "Config": check_health("Config", address, int(ports["config"])),
             "Core": check_health("Core", address, int(ports["core"])),
@@ -113,4 +114,4 @@ def health(
         }, indent=2, ensure_ascii=False))
         return
 
-    console.print(table)
+    output.print(table)

@@ -9,6 +9,8 @@ from uuid import UUID
 
 import requests
 import typer
+
+from ..output import console
 from ._common import exit_with_error as _exit_with_error
 from ._common import send_request, service_connection
 
@@ -79,7 +81,7 @@ def _submit_input( # pylint: disable=R0914
     except (ValueError, KeyError, TypeError):
         _exit_with_error("Réponse invalide du service input.")
 
-    typer.echo(str(input_id))
+    console().print(str(input_id))
 
 
 @input_app.command("left")
