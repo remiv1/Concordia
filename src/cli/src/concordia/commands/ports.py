@@ -4,15 +4,13 @@ from __future__ import annotations
 from base64 import b64encode
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, NoReturn
+from typing import Literal
 from uuid import UUID
 
 import requests
 import typer
-from keyring.errors import NoKeyringError
-
-from .config.cli.token import KeyringAccessError, get_token
-from .config.storage import load_config
+from ._common import exit_with_error as _exit_with_error
+from ._common import send_request, service_connection
 
 ports_app = typer.Typer(no_args_is_help=True, help="Envoi de données aux services Concordia")
 input_app = typer.Typer(no_args_is_help=True, help="Soumission d'un input")
@@ -28,11 +26,6 @@ _HTTP_ERROR_MESSAGES = {
     503: "Le service input est momentanément indisponible.",
     504: "Le service input n'a pas répondu à temps.",
 }
-
-
-def _exit_with_error(message: str) -> NoReturn:
-    typer.echo(message, err=True)
-    raise typer.Exit(code=1)
 
 
 def _resolve_format(selected_formats: tuple[tuple[str, bool], ...]) -> str:
@@ -55,17 +48,7 @@ def _submit_input( # pylint: disable=R0914
     except OSError:
         _exit_with_error(f"Impossible de lire le fichier : {file_path}")
 
-    try:
-        token = get_token("stdr")
-    except (KeyringAccessError, NoKeyringError):
-        _exit_with_error("Impossible d'accéder au token standard du trousseau.")
-    if not token:
-        _exit_with_error("Le token standard Concordia n'est pas configuré.")
-
-    config = load_config()
-    address = str(config["addresses"].get("core", "localhost"))
-    port = int(config["ports"]["input"])
-    url = f"http://{address}:{port}/input/submit" # NOSONAR
+    base_url, token = service_connection("input")
     payload = {
         "metadata": {
             "side": side,
@@ -76,13 +59,7 @@ def _submit_input( # pylint: disable=R0914
     }
 
     try:
-        response = requests.post(
-            url,
-            json=payload,
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=30,
-        )
-        response.raise_for_status()
+        response = send_request("POST", f"{base_url}/input/submit", token, payload)
     except requests.Timeout:
         _exit_with_error("Délai dépassé lors de la soumission de l'input.")
     except requests.ConnectionError:

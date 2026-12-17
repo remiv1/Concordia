@@ -3,19 +3,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, cast
 
 import requests
 import typer
 import yaml
-from keyring.errors import NoKeyringError
-
-from .config.cli.token import KeyringAccessError, get_token
-from .config.storage import load_config
+from ._common import exit_with_error as _exit_with_error
+from ._common import send_request, service_connection
 
 model_app = typer.Typer(no_args_is_help=True, help="Gestion des modèles de réconciliation")
 
-_PROTOCOL = "http"
 _INVALID_RESPONSE = "Réponse invalide du service Core."
 _TEMPLATE: dict[str, Any] = {
     "model": {
@@ -39,7 +36,7 @@ _TEMPLATE: dict[str, Any] = {
 }
 
 
-class ModelLoader(yaml.SafeLoader):
+class ModelLoader(yaml.SafeLoader): # pylint: disable=R0901
     """Charge les dates YAML comme des chaînes, comme en JSON."""
 
 
@@ -53,30 +50,10 @@ ModelLoader.yaml_implicit_resolvers = {
 }
 
 
-def _exit_with_error(message: str) -> NoReturn:
-    typer.echo(message, err=True)
-    raise typer.Exit(code=1)
-
-
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> object:
+    base_url, token = service_connection("core")
     try:
-        token = get_token("stdr")
-    except (KeyringAccessError, NoKeyringError):
-        _exit_with_error("Impossible d'accéder au token standard du trousseau.")
-    if not token:
-        _exit_with_error("Le token standard Concordia n'est pas configuré.")
-    config = load_config()
-    address = str(config["addresses"].get("core", "localhost"))
-    port = int(config["ports"]["core"])
-    try:
-        response = requests.request(
-            method,
-            f"{_PROTOCOL}://{address}:{port}{path}",
-            json=payload,
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=30,
-        )
-        response.raise_for_status()
+        response = send_request(method, f"{base_url}{path}", token, payload)
     except requests.Timeout:
         _exit_with_error("Délai dépassé lors de la requête au service Core.")
     except requests.ConnectionError:

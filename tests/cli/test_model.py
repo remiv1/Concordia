@@ -9,6 +9,7 @@ import yaml
 from typer.testing import CliRunner
 
 from concordia.cli import app
+from concordia.commands import _common
 from concordia.commands import model as model_commands
 
 runner = CliRunner()
@@ -98,12 +99,12 @@ def test_create_rejects_invalid_yaml(
 def test_list_and_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """Affiche les modèles et les erreurs HTTP renvoyées par le Core."""
     monkeypatch.setattr(
-        model_commands,
+        _common,
         "load_config",
         lambda: {"addresses": {"core": "localhost"}, "ports": {"core": 39000}},
     )
     monkeypatch.setattr(
-        model_commands,
+        _common,
         "get_token",
         Mock(return_value="token"),
     )
@@ -159,12 +160,12 @@ def test_request_connection_errors(
     monkeypatch: pytest.MonkeyPatch, failure: Exception, message: str) -> None:
     """Les erreurs de connexion sont présentées sans trace Python."""
     monkeypatch.setattr(
-        model_commands,
+        _common,
         "load_config",
         lambda: {"addresses": {}, "ports": {"core": 39000}},
     )
     monkeypatch.setattr(
-        model_commands,
+        _common,
         "get_token",
         Mock(return_value="token"),
     )
@@ -180,7 +181,7 @@ def test_request_connection_errors(
 
 def test_missing_token_and_invalid_response(monkeypatch: pytest.MonkeyPatch) -> None:
     """Rejette l'absence de token et une réponse Core mal formée."""
-    monkeypatch.setattr(model_commands, "get_token", Mock(return_value=None))
+    monkeypatch.setattr(_common, "get_token", Mock(return_value=None))
     assert "token standard" in runner.invoke(app, ["model", "ls"]).output
     monkeypatch.setattr(model_commands, "_request", Mock(return_value={"invalid": True}))
     result = runner.invoke(app, ["model", "ls"])

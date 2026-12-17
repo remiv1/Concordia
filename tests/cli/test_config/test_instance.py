@@ -1,4 +1,4 @@
-"""Tests d'intégration contre une instance Concordia conteneurisée."""
+"""Tests d'intégration contre une instance Concordia conteneurisée.""" # pylint: disable=R0801
 from __future__ import annotations
 
 import json

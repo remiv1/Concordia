@@ -22,11 +22,13 @@ class Datal:
         seconds: int = 0,
     ) -> bool:
         """Vérifie si la différence entre les deux dates est dans la tolérance spécifiée."""
-        left_date = datetime.fromisoformat(self.left)
-        right_date = datetime.fromisoformat(self.right)
-        earlier_date, later_date = sorted((left_date, right_date))
-        total_months = years * 12 + months
-        year_offset, month_index = divmod(earlier_date.month - 1 + total_months, 12)
+        earlier_date, later_date = sorted((
+            datetime.fromisoformat(self.left),
+            datetime.fromisoformat(self.right),
+        ))
+        year_offset, month_index = divmod(
+            earlier_date.month - 1 + (years * 12 + months), 12
+        )
         target_year = earlier_date.year + year_offset
         target_month = month_index + 1
         target_day = min(earlier_date.day, monthrange(target_year, target_month)[1])

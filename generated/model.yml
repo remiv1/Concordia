@@ -59,7 +59,7 @@ sources:
 
 transformations:
 
-  - source: "right"
+  - source: "left"
     input: "amount" # avec input, value est implicite
     pipeline:
       - operation: "cast"

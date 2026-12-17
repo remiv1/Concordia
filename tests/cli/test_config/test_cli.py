@@ -63,7 +63,7 @@ def test_show_reports_each_token_unavailable_independently(
     def fake_load_config() -> dict[str, Any]:
         return {}
 
-    def fake_get_token(token_id: TokenID) -> str | None:
+    def fake_get_token(token_id: TokenID) -> str | None: # pylint: disable=R1711
         if token_id == "stdr":
             raise show_commands.KeyringAccessError("backend indisponible")
         return None

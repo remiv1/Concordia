@@ -48,5 +48,4 @@ class Numerical:
             if self.right == 0:
                 raise ValueError("Division par zéro dans la tolérance relative.")
             return float(difference) / float(abs(self.right)) <= value
-        elif type_ == "ABSOLUTE":
-            return difference <= value
+        return difference <= value

@@ -32,7 +32,7 @@ from api_output.main import get_app as get_output_app
         ("x" * 20, 20, 200),
     ],
 )
-def test_standard_health_route(
+def test_standard_health_route( # pylint: disable=R0913,R0917
     monkeypatch: pytest.MonkeyPatch,
     get_app: Callable[[], FastAPI],
     api_name: str,

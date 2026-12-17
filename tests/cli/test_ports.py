@@ -12,6 +12,7 @@ import requests
 from typer.testing import CliRunner
 
 from concordia.cli import app
+from concordia.commands import _common
 from concordia.commands import ports as ports_commands
 
 runner = CliRunner()
@@ -41,7 +42,7 @@ def test_input_command_posts_encoded_file_and_prints_id(
     requests_made: list[tuple[str, dict[str, Any], dict[str, str], int]] = []
 
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "load_config",
         lambda: {
             "addresses": {"core": "127.0.0.9"},
@@ -49,25 +50,27 @@ def test_input_command_posts_encoded_file_and_prints_id(
         },
     )
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "get_token",
         Mock(return_value="standard-token"),
     )
 
     def fake_post(
+        method: str,
         url: str,
         *,
         json: dict[str, Any],
         headers: dict[str, str],
         timeout: int,
     ) -> Mock:
+        assert method == "POST"
         requests_made.append((url, json, headers, timeout))
         response = Mock(spec=requests.Response)
         response.raise_for_status.return_value = None
         response.json.return_value = {"id": INPUT_ID}
         return response
 
-    monkeypatch.setattr(ports_commands.requests, "post", fake_post)
+    monkeypatch.setattr(ports_commands.requests, "request", fake_post)
 
     result = runner.invoke(
         app,
@@ -98,18 +101,18 @@ def test_input_command_rejects_missing_token(
 ) -> None:
     """Vérifie qu'aucune requête n'est envoyée sans token standard."""
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "load_config",
         lambda: {"addresses": {"core": "127.0.0.1"}, "ports": {"input": 39270}},
     )
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "get_token",
         Mock(return_value=None),
     )
     monkeypatch.setattr(
         ports_commands.requests,
-        "post",
+        "request",
         Mock(side_effect=AssertionError("Aucune requête ne doit être envoyée.")),
     )
 
@@ -168,12 +171,12 @@ def test_input_command_accepts_extensionless_file(
     request_payloads: list[dict[str, Any]] = []
 
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "load_config",
         lambda: {"addresses": {"core": "127.0.0.1"}, "ports": {"input": 39270}},
     )
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "get_token",
         Mock(return_value="standard-token"),
     )
@@ -185,7 +188,7 @@ def test_input_command_accepts_extensionless_file(
         response.json.return_value = {"id": INPUT_ID}
         return response
 
-    monkeypatch.setattr(ports_commands.requests, "post", fake_post)
+    monkeypatch.setattr(ports_commands.requests, "request", fake_post)
     result = runner.invoke(
         app,
         ["ports", "input", "left", str(file_path), "--json"],
@@ -201,12 +204,12 @@ def test_input_command_reports_http_failure(
 ) -> None:
     """Vérifie qu'un statut HTTP d'erreur produit un message concis."""
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "load_config",
         lambda: {"addresses": {"core": "127.0.0.1"}, "ports": {"input": 39270}},
     )
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "get_token",
         Mock(return_value="standard-token"),
     )
@@ -216,7 +219,7 @@ def test_input_command_reports_http_failure(
         response.status_code = 503
         return response
 
-    monkeypatch.setattr(ports_commands.requests, "post", fake_post)
+    monkeypatch.setattr(ports_commands.requests, "request", fake_post)
     result = runner.invoke(
         app,
         ["ports", "input", "left", str(FIXTURES_DIR / "input.json"), "--json"],
@@ -245,12 +248,12 @@ def test_input_command_reports_specific_http_errors(
 ) -> None:
     """Vérifie que les statuts HTTP courants disposent d'un message explicite."""
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "load_config",
         lambda: {"addresses": {"core": "127.0.0.1"}, "ports": {"input": 39270}},
     )
     monkeypatch.setattr(
-        ports_commands,
+        _common,
         "get_token",
         Mock(return_value="standard-token"),
     )
@@ -260,7 +263,7 @@ def test_input_command_reports_specific_http_errors(
         response.status_code = status_code
         return response
 
-    monkeypatch.setattr(ports_commands.requests, "post", fake_post)
+    monkeypatch.setattr(ports_commands.requests, "request", fake_post)
     result = runner.invoke(
         app,
         ["ports", "input", "left", str(FIXTURES_DIR / "input.json"), "--json"],

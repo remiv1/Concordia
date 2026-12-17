@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 from uuid import UUID
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
@@ -137,3 +138,7 @@ class RunRepository:
                 data=right_data,
             ),
         )
+
+    def audit(self, bronze_id: str) -> dict[str, Any]:
+        """Permet de faire un audit d'un enregistrement Bronze."""
+        raise NotImplementedError("Méthode d'audit non implémentée.")
