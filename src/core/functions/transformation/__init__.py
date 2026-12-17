@@ -45,9 +45,9 @@ MAPPER: dict[str, dict[str, object]] = {
     "alphanumeric_only": {"class": StringalTransfo, "method": "alphanumeric_only"},
 }
 
-def get_class_and_method(methode_name: str) -> tuple[object, str]:
-    """Retourne la classe et la méthode correspondant à la méthode donnée."""
-    transformation = MAPPER[methode_name]
+def get_class_and_method(method_name: str) -> tuple[object, str]:
+    """Retourne la classe et la méthode correspondant à l'opération donnée."""
+    transformation = MAPPER[method_name]
     return transformation["class"], cast(str, transformation["method"])
 
 __all__ = [

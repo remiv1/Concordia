@@ -86,6 +86,17 @@ def health(
     address = str(config["addresses"].get("core", "localhost"))
     ports = config["ports"]
     output = console()
+
+    if json_output:
+        output.print(json.dumps({
+            "IA": check_health("IA", address, int(ports["ia"])),
+            "Config": check_health("Config", address, int(ports["config"])),
+            "Core": check_health("Core", address, int(ports["core"])),
+            "Input": check_health("Input", address, int(ports["input"])),
+            "Output": check_health("Output", address, int(ports["output"])),
+        }, indent=2, ensure_ascii=False))
+        return
+
     table = Table(title="Etat de santé des ports", expand=True)
     table.add_column("Service", style="cyan")
     table.add_column("Statut", style="green")
@@ -103,15 +114,5 @@ def health(
         if enabled:
             name, status, details = check_health(service, address, int(ports[port]))
             table.add_row(name, status, Text(details, style="green" if status == "OK" else "red"))
-
-    if json_output:
-        output.print(json.dumps({
-            "IA": check_health("IA", address, int(ports["ia"])),
-            "Config": check_health("Config", address, int(ports["config"])),
-            "Core": check_health("Core", address, int(ports["core"])),
-            "Input": check_health("Input", address, int(ports["input"])),
-            "Output": check_health("Output", address, int(ports["output"])),
-        }, indent=2, ensure_ascii=False))
-        return
 
     output.print(table)

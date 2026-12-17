@@ -24,7 +24,8 @@
                 "-t",
                 "ghcr.io/remiv1/concordia:pre",
                 "${cwd}/src/core/"
-            ]
+            ],
+            "problemMatcher": []
         },
         {
             "label": "Run Core",
@@ -37,13 +38,14 @@
                 "-p",
                 "39000:39000",
                 "-p",
-                "39270-39273:39270-39273",
+                "49270-49273:39270-39273",
                 "--env-file",
                 "${cwd}/.env.example",
                 "--name",
                 "Concordia",
                 "ghcr.io/remiv1/concordia:pre"
-            ]
+            ],
+            "problemMatcher": []
         }
     ]
 }

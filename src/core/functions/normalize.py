@@ -45,10 +45,8 @@ def _validate_dataset(raw: Any) -> Dataset:
     return cast(Dataset, raw)
 
 
-
 def _from_xlsx(data: bytes) -> Dataset:
     """Normalise les données pour le format Excel."""
-    # Implémentez ici la logique de normalisation pour le format Excel
     wb = load_workbook(
         filename=BytesIO(data),
         read_only=True,

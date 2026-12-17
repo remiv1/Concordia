@@ -3,14 +3,58 @@ import runpy
 import warnings
 
 import pytest
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from starlette.requests import Request
 
 from conf.api import BEARER_TOKEN_CONF_ENV_VAR, BEARER_TOKEN_ENV_VAR
+from conf.app import create_app
 from models.contracts.input import Input as ContractInput
 from models.contracts.input import InputMetadata, InputRun, Side
-from security.main import verify_bearer_token
+from security.main import verify_bearer_token, verify_conf_bearer_token
+
+STANDARD_TOKEN = "standard-token-value"
+CONF_TOKEN = "configuration-token"
+
+
+def _client(special_token: bool) -> TestClient:
+    router = APIRouter()
+
+    @router.get("/protected")
+    def protected() -> dict[str, bool]:  # pyright: ignore[reportUnusedFunction]
+        return {"ok": True}
+
+    return TestClient(create_app("Test", "test", (router,), special_token=special_token))
+
+
+@pytest.mark.parametrize(
+    ("special_token", "token", "query", "expected_status"),
+    [
+        (False, STANDARD_TOKEN, "", 200),
+        (False, CONF_TOKEN, "", 401),
+        (False, CONF_TOKEN, "?conf=true", 401),
+        (True, CONF_TOKEN, "", 200),
+        (True, STANDARD_TOKEN, "", 401),
+    ],
+)
+def test_each_api_only_accepts_its_own_token(  # pylint: disable=R0913,R0917
+    monkeypatch: pytest.MonkeyPatch,
+    special_token: bool,
+    token: str,
+    query: str,
+    expected_status: int,
+) -> None:
+    """Vérifie qu'aucun paramètre de requête ne permet de changer de jeton attendu."""
+    monkeypatch.setenv(BEARER_TOKEN_ENV_VAR, STANDARD_TOKEN)
+    monkeypatch.setenv(BEARER_TOKEN_CONF_ENV_VAR, CONF_TOKEN)
+
+    with _client(special_token) as client:
+        response = client.get(
+            f"/protected{query}", headers={"Authorization": f"Bearer {token}"}
+        )
+
+    assert response.status_code == expected_status
 
 
 def _build_input(side: Side) -> ContractInput:
@@ -54,7 +98,10 @@ def test_verify_bearer_token_rejects_unconfigured_token(
     )
 
     with pytest.raises(HTTPException) as error:
-        verify_bearer_token(request, credentials=None, conf=use_conf_token)
+        if use_conf_token:
+            verify_conf_bearer_token(request, credentials=None)
+        else:
+            verify_bearer_token(request, credentials=None)
 
     assert error.value.status_code == 503
     assert error.value.detail == "Le jeton d'API n'est pas configuré"

@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from .main import (
     verify_bearer_token,
+    verify_conf_bearer_token,
 )
 
 __all__ = [
     "verify_bearer_token",
+    "verify_conf_bearer_token",
 ]

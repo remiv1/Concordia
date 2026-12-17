@@ -1,9 +1,12 @@
 """Contrat et validation structurelle des modèles de réconciliation."""
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+ModelStatus = Literal["DRAFT", "TEST", "SURVEY", "AUTONOMOUS"]
+MODEL_STATUSES: tuple[ModelStatus, ...] = get_args(ModelStatus)
 
 
 class Contract(BaseModel):
@@ -25,7 +28,7 @@ class ModelInfo(Contract):
     name: str = Field(min_length=1)
     description: str
     version: str = Field(pattern=r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-    status: Literal["DRAFT", "TEST", "SURVEY", "AUTONOMOUS"]
+    status: ModelStatus
     archived: bool
     metadata: Metadata
 

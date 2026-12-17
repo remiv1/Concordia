@@ -18,27 +18,26 @@ from conf import BEARER_TOKEN_CONF_ENV_VAR, BEARER_TOKEN_ENV_VAR
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-def verify_bearer_token(
+def _verify_token(
     request: Request,
-	credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    conf: bool = False
+    credentials: HTTPAuthorizationCredentials | None,
+    env_var: str,
 ) -> None:
-    """Vérifie la validité du jeton bearer dans la requête entrante.
+    """Vérifie le jeton bearer de la requête contre la variable d'environnement donnée.
 
     :param request: La requête HTTP lancée à l'API.
     :type request: fastapi.Request
     :param credentials: Les informations d'autorisation HTTP extraites de la requête.
     :type credentials: HTTPAuthorizationCredentials | None
+    :param env_var: Variable d'environnement contenant le jeton attendu.
+    :type env_var: str
 
     :raises HTTPException: Si le jeton bearer est invalide ou manquant.
     """
     if request.url.path == "/health":
         return
 
-    if conf:
-        expected_token = os.getenv(BEARER_TOKEN_CONF_ENV_VAR, None)
-    else:
-        expected_token = os.getenv(BEARER_TOKEN_ENV_VAR, None)
+    expected_token = os.getenv(env_var, None)
     if not expected_token:
         raise HTTPException(status_code=503, detail="Le jeton d'API n'est pas configuré")
     if (
@@ -51,3 +50,19 @@ def verify_bearer_token(
             detail="Jeton bearer invalide ou manquant",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+def verify_bearer_token(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> None:
+    """Dépendance FastAPI vérifiant le jeton standard (``CONCORDIA_BEARER_TOKEN``)."""
+    _verify_token(request, credentials, BEARER_TOKEN_ENV_VAR)
+
+
+def verify_conf_bearer_token(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> None:
+    """Dépendance FastAPI vérifiant le jeton de configuration (``CONCORDIA_CONF_BEARER_TOKEN``)."""
+    _verify_token(request, credentials, BEARER_TOKEN_CONF_ENV_VAR)

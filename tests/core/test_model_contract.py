@@ -337,7 +337,8 @@ def test_update_version_and_status_rules(
     assert repository.update(updated) == "model"
     previous = model_session.get(ModelVersion, ("model", "1.0.0"))
     selected = model_session.get(ModelVersion, ("model", new_version))
-    assert previous is not None and selected is not None
+    assert previous is not None
+    assert selected is not None
     assert selected.to_document() == updated.model_dump(mode="json")
     assert previous.archived is (new_version != "1.0.0")
 
@@ -389,7 +390,8 @@ def test_update_rolls_back_archiving_on_storage_error(
         with pytest.raises(SQLAlchemyError):
             repository.update(ModelDocument.model_validate(document))
     previous = model_session.get(ModelVersion, ("model", "1.0.0"))
-    assert previous is not None and previous.archived is False
+    assert previous is not None
+    assert previous.archived is False
     assert model_session.get(ModelVersion, ("model", "1.0.1")) is None
 
 

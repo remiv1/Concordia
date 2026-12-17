@@ -1,4 +1,4 @@
-"""Module pour les règles booléennes."""
+"""Module des règles de comparaison et table de correspondance des opérations."""
 from __future__ import annotations
 
 from .general import General as GeneralRules

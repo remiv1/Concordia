@@ -12,7 +12,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from functions.rules import MAPPER as RULES
 from functions.transformation import MAPPER as TRANSFORMATIONS
 from functions.transformation import get_class_and_method
-from functions.transformation.general import General, RoundingType
+from functions.transformation.general import CAST_TYPES, General, RoundingType
 from models.contracts.model import (
     DecisionPolicy,
     Mapping,
@@ -54,6 +54,7 @@ def _parameters(
 ) -> list[Diagnostic]:
     errors: list[Diagnostic] = []
     remaining = dict(parameters)
+    hints = get_type_hints(method)
     for name, parameter in inspect.signature(method).parameters.items():
         if name == "self":
             continue
@@ -64,7 +65,7 @@ def _parameters(
         value = remaining.pop(name)
         if references is not None and isinstance(value, str) and value in references:
             continue
-        _check_parameter_type(errors, name, value, get_type_hints(method).get(name), location)
+        _check_parameter_type(errors, name, value, hints.get(name), location)
     for name in remaining:
         _add_error(errors, (*location, name), f"Paramètre inconnu : {name}.")
     return errors
@@ -72,20 +73,15 @@ def _parameters(
 
 def _cast_parameters(parameters: dict[str, Any], location: Location) -> list[Diagnostic]:
     errors: list[Diagnostic] = []
-    types: dict[str, type[Any]] = {
-        "str": str, "string": str, "bool": bool, "boolean": bool,
-        "int": int, "integer": int, "float": float, "decimal": Decimal,
-        "date": date, "datetime": datetime,
-    }
     target = parameters.get("target_type")
-    if not isinstance(target, str) or target not in types:
+    if not isinstance(target, str) or target not in CAST_TYPES:
         _add_error(errors, (*location, "target_type"), "Type cible de cast inconnu.")
         return errors
     rounding = parameters.get("rounding")
     if rounding is not None and rounding not in ("truncate", "ceiling", "floor"):
         _add_error(errors, (*location, "rounding"), "Mode d'arrondi inconnu.")
         return errors
-    target_type = types[target]
+    target_type = CAST_TYPES[target]
     try:
         General.validate_cast_parameters(
             target_type,
@@ -413,11 +409,10 @@ def _rule_operations(rules: list[Rule | None]) -> list[Diagnostic]:
 def validate_model(document: dict[str, Any]) -> list[Diagnostic]:
     """Liste les erreurs de structure, de références et d'opérations vérifiables.
 
-    Args:
-        document: Document reçu de l'API.
-
-    Returns:
-        Diagnostics localisés, sans recopier les données d'entrée.
+    :param document: Document reçu de l'API
+    :type document: dict[str, Any]
+    :returns: Diagnostics localisés, sans recopier les données d'entrée
+    :rtype: list[Diagnostic]
     """
     errors: list[Diagnostic] = []
     try:

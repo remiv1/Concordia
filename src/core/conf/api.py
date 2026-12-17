@@ -32,10 +32,11 @@ def get_min_len_token() -> int:
 
     :returns: La longueur minimale du jeton
     :rtype: int
+    :raises APIException: Si la variable d'environnement n'est pas un entier
     """
-    required_lenght = os.getenv("CONCORDIA_MIN_LEN_TOKEN", "12")
+    required_length = os.getenv("CONCORDIA_MIN_LEN_TOKEN", "12")
     try:
-        return int(required_lenght)
+        return int(required_length)
     except ValueError as e:
         raise APIException("La longueur minimale du jeton doit être un entier valide") from e
 
@@ -44,6 +45,10 @@ MIN_LEN_TOKEN = get_min_len_token()
 def build_health_response(api: str, special_token: bool = False) -> JSONResponse:
     """Récupère le statut de la configuration de l'API.
 
+    :param api: Nom de l'API, utilisé comme clé du statut
+    :type api: str
+    :param special_token: Vérifie le jeton de configuration au lieu du jeton standard
+    :type special_token: bool
     :returns: La réponse JSON contenant le statut
     :rtype: JSONResponse
     """

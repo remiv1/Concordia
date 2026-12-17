@@ -9,7 +9,7 @@ from typing import Any, Callable, cast
 
 from functions.normalize import Dataset
 from functions.transformation import MAPPER, get_class_and_method
-from functions.transformation.general import RoundingType
+from functions.transformation.general import CAST_TYPES, RoundingType
 from models.contracts.model import ModelDocument, Operation, Transformation
 
 
@@ -36,15 +36,10 @@ class DatasetTransformer:
                 for key, value in parameters.items()
             }
         if operation.operation == "cast":
-            types: dict[str, type[Any]] = {
-                "str": str, "string": str, "bool": bool, "boolean": bool,
-                "int": int, "integer": int, "float": float, "decimal": Decimal,
-                "date": date, "datetime": datetime,
-            }
             target = parameters.get("target_type")
-            if not isinstance(target, str) or target not in types:
+            if not isinstance(target, str) or target not in CAST_TYPES:
                 raise TransformationError("Type cible de cast inconnu.")
-            parameters["target_type"] = types[target]
+            parameters["target_type"] = CAST_TYPES[target]
             if "rounding" in parameters:
                 parameters["rounding"] = RoundingType(parameters["rounding"])
         return parameters
@@ -128,11 +123,9 @@ class DatasetTransformer:
     def transform(self) -> Dataset:
         """Applique, dans l'ordre, les transformations du côté demandé.
 
-        Returns:
-            Copie du jeu transformé, sérialisable en JSON.
-
-        Raises:
-            TransformationError: Si une opération ou une valeur est invalide.
+        :returns: Copie du jeu transformé, sérialisable en JSON
+        :rtype: Dataset
+        :raises TransformationError: Si une opération ou une valeur est invalide
         """
         transformations = [
             item for item in self.document.transformations if item.source == self.side
@@ -166,5 +159,5 @@ class DatasetTransformer:
         return cast(Dataset, rows)
 
     def audit(self) -> dict[str, Any]:
-        """Methode à implémenter"""
+        """Audit des transformations appliquées (non implémenté)."""
         raise NotImplementedError("La méthode audit doit être implémentée.")

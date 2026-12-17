@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 from uuid import uuid4
+from typing import Any, cast
 
-from typing import Any
-
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from models.contracts.model import ModelDocument
-from models.database.model import Model, ModelVersion
+from models.contracts.model import MODEL_STATUSES, ModelDocument
+from models.database.model import Model, ModelVersion, version_key
 
 
 class ModelAlreadyExistsError(ValueError):
@@ -43,10 +42,10 @@ def _version_values(document: ModelDocument) -> dict[str, Any]:
 
 def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
     info = document.model
-    old = tuple(map(int, current.version.split(".")))
-    new = tuple(map(int, info.version.split(".")))
-    statuses = ("DRAFT", "TEST", "SURVEY", "AUTONOMOUS")
-    old_status, new_status = statuses.index(current.status), statuses.index(info.status)
+    old = version_key(current.version)
+    new = version_key(info.version)
+    old_status = MODEL_STATUSES.index(current.status)
+    new_status = MODEL_STATUSES.index(info.status)
     if new == old:
         if current.archived:
             raise ModelUpdateError("Une version archivée ne peut pas être modifiée.")
@@ -125,25 +124,23 @@ class ModelRepository:
     def update(self, document: ModelDocument, dry_run: bool = False) -> str:
         """Met à jour la dernière version ou crée sa successeure.
 
-        Args:
-            document: Document décrivant la version souhaitée.
-            dry_run: Annule les modifications après vérification.
-
-        Returns:
-            Identifiant du modèle.
-
-        Raises:
-            ModelNotFoundError: Si le modèle n'existe pas.
-            ModelUpdateError: Si la transition est interdite.
+        :param document: Document décrivant la version souhaitée
+        :type document: ModelDocument
+        :param dry_run: Annule les modifications après vérification
+        :type dry_run: bool
+        :returns: Identifiant du modèle
+        :rtype: str
+        :raises ModelNotFoundError: Si le modèle n'existe pas
+        :raises ModelUpdateError: Si la transition est interdite
         """
         info = document.model
         if info.id is None:
             raise ModelUpdateError("L'identifiant du modèle est obligatoire.")
         try:
             # Le verrou d'écriture SQLite protège la lecture et la transition concurrente.
-            locked = self.session.execute(
+            locked = cast(CursorResult[Any], self.session.execute(
                 update(Model).where(Model.id == info.id).values(id=Model.id)
-            )
+            ))
             if locked.rowcount == 0:
                 raise ModelNotFoundError("Modèle introuvable.")
             versions = list(self.session.scalars(
@@ -151,8 +148,7 @@ class ModelRepository:
             ))
             if not versions:
                 raise ModelUpdateError("Le modèle ne possède aucune version.")
-            current = max(versions, key=lambda item: tuple(map(int, item.version.split(".")))
-            )
+            current = max(versions, key=lambda item: version_key(item.version))
             if _is_new_version(current, document):
                 current.archived = True
                 self.session.add(ModelVersion(

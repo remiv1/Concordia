@@ -75,15 +75,13 @@ class RunRepository:
     def prepare(self, request: TransformRequest) -> TransformResult:
         """Persiste Bronze puis transforme et persiste les deux jeux Silver.
 
-        Args:
-            request: Références du modèle et données des deux côtés.
-
-        Returns:
-            Identifiants et données des jeux préparés.
-
-        Raises:
-            RunReferenceError: Si une référence est introuvable.
-            RunTransformationError: Si une transformation échoue après création de Bronze.
+        :param request: Références du modèle et données des deux côtés
+        :type request: TransformRequest
+        :returns: Identifiants et données des jeux préparés
+        :rtype: TransformResult
+        :raises RunReferenceError: Si une référence est introuvable
+        :raises RunTransformationError: Si une transformation échoue après création de Bronze
+        :raises RunPersistenceError: Si les jeux Silver ne peuvent pas être enregistrés
         """
         model = self.session.get(ModelVersion, (request.model_id, request.model_version))
         if model is None:

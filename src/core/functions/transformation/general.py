@@ -24,6 +24,13 @@ class RoundingType(Enum):
     FLOOR = "floor"
 
 
+CAST_TYPES: dict[str, type[Any]] = {
+    "str": str, "string": str, "bool": bool, "boolean": bool,
+    "int": int, "integer": int, "float": float, "decimal": Decimal,
+    "date": date, "datetime": datetime,
+}
+
+
 class General(Generic[T]):
     """Classe de transformation générale."""
 

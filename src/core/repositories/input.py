@@ -54,11 +54,8 @@ class InputRepository:
         """
         try:
             self.session.commit()
-            self.return_data = InputReturn(
-                id=self.data.id,
-                side=Side(self.data.side),
-            )
-        except IntegrityError as error:
+            self._set_return_data()
+        except IntegrityError:
             source_sha256 = self.data.source_sha256
             requested_side = self.data.side
             self.session.rollback()
@@ -66,7 +63,7 @@ class InputRepository:
                 select(DBBronze).where(DBBronze.source_sha256 == source_sha256)
             )
             if existing is None:
-                raise error
+                raise
             existing.side = requested_side
             self.data = existing
             try:
@@ -74,13 +71,13 @@ class InputRepository:
             except SQLAlchemyError:
                 self.session.rollback()
                 raise
-            self.return_data = InputReturn(
-                id=self.data.id,
-                side=Side(self.data.side),
-            )
+            self._set_return_data()
         except SQLAlchemyError:
             self.session.rollback()
             raise
-        except ValueError as e:
+        except ValueError:
             self.session.rollback()
-            raise e
+            raise
+
+    def _set_return_data(self) -> None:
+        self.return_data = InputReturn(id=self.data.id, side=Side(self.data.side))

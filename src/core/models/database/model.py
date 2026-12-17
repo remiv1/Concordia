@@ -8,6 +8,12 @@ from sqlalchemy.dialects.sqlite import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from conf.database import Base
+from models.contracts.model import MODEL_STATUSES
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    """Convertit une version sémantique ``X.Y.Z`` en clé de tri numérique."""
+    return tuple(int(part) for part in version.split("."))
 
 
 class Model(Base): # pylint: disable=R0903
@@ -23,21 +29,16 @@ class Model(Base): # pylint: disable=R0903
     def to_document(self, version: str | None = None) -> dict[str, Any]:
         """Reconstruit la version demandée ou la dernière version sémantique.
 
-        Args:
-            version: Version à sélectionner, ou None pour la plus récente.
-
-        Returns:
-            Document déclaratif complet.
-
-        Raises:
-            KeyError: Si la version demandée ou une version quelconque est absente.
+        :param version: Version à sélectionner, ou ``None`` pour la plus récente
+        :type version: str | None
+        :returns: Document déclaratif complet
+        :rtype: dict[str, Any]
+        :raises KeyError: Si la version demandée ou une version quelconque est absente
         """
         if version is None:
             if not self.versions:
                 raise KeyError(self.id)
-            selected = max(
-                self.versions, key=lambda item: tuple(int(part) for part in item.version.split("."))
-            )
+            selected = max(self.versions, key=lambda item: version_key(item.version))
         else:
             selected = next((item for item in self.versions if item.version == version), None)
             if selected is None:
@@ -58,7 +59,7 @@ class ModelVersion(Base):
     __tablename__ = "model_versions"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('DRAFT', 'TEST', 'SURVEY', 'AUTONOMOUS')",
+            f"status IN ({', '.join(repr(status) for status in MODEL_STATUSES)})",
             name="ck_model_version_status",
         ),
     )
