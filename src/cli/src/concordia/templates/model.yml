@@ -1,0 +1,119 @@
+# Compléter les noms et les types vides avant de valider le modèle.
+model:
+  id: null  # Facultatif : null génère un UUID ; sinon chaîne non vide.
+  name: ""  # Obligatoire, non vide.
+  description: ""
+  version: "0.1.0"  # Majeure.mineure.correctif, entiers sans zéros initiaux.
+  status: DRAFT  # DRAFT | TEST | SURVEY | AUTONOMOUS
+  archived: false  # true | false
+  metadata:
+    manager: ""
+    author: ""
+    created_at: ""  # Chaîne, par exemple "2026-01-01".
+    updated_at: ""
+
+sources:
+  left:
+    name: ""  # Obligatoire, non vide.
+    description: ""
+    fields:
+      - name: ""  # Non vide et unique dans cette source.
+        type: ""  # string | date | float | boolean | integer
+  right:
+    name: ""
+    description: ""
+    fields:
+      - name: ""
+        type: ""  # string | date | float | boolean | integer
+
+# Transformations ordonnées, source = left ou right.
+# input : un champ existant ; output facultatif. inputs : liste non vide de
+# champs existants ; output obligatoire. input et inputs sont exclusifs.
+# pipeline est une liste non vide d'opérations ; les champs output peuvent
+# être référencés par les transformations suivantes et les mappings.
+# Exemple unaire (libelle doit être déclaré dans left.fields) :
+# - source: left
+#   input: libelle
+#   output: libelle_normalise
+#   pipeline:
+#     - operation: strip
+#     - operation: lower
+# Exemple n-aire (credit et debit doivent être déclarés dans right.fields) :
+# - source: right
+#   inputs: [credit, debit]
+#   output: montant
+#   pipeline:
+#     - operation: subtract
+#       parameters: {value: credit, decrement: debit}
+# Pour inputs, chaque opération doit préciser parameters.value ou values en
+# référence à inputs ; values ne peut pas être utilisé à la dernière étape.
+#
+# Opérations de transformation ; paramètres requis entre parenthèses :
+#   Générales : default(default), null_if(test), cast(target_type, ...).
+#     null_if : test est une comparaison, par exemple '== ""'.
+#     cast.target_type : str|string, bool|boolean, int|integer, float,
+#       decimal, date ou datetime.
+#     cast decimal : precision (> 0) et scale (0 <= scale <= precision) requis.
+#     cast date/datetime : format_ requis, par exemple "%Y-%m-%d".
+#     cast int/decimal : rounding facultatif, truncate | ceiling | floor.
+#   Chaînes : strip, lstrip, rstrip, lower, upper, capitalize, casefold,
+#     normalize_whitespace, remove_accents, alphanumeric_only ;
+#     replace(old, new), regex_replace(pattern, replacement),
+#     remove_prefix(prefix), remove_suffix(suffix), substring(start, end).
+#   Numériques : abs, negate, clamp(min_value, max_value), add(increment),
+#     subtract(decrement), multiply(factor), divide(divisor).
+#     Les opérandes arithmétiques doivent avoir des types numériques identiques ;
+#     la division entière est une division au plancher.
+#   Dates : formater(format_str), date_add(days, months, years),
+#     start_of_month, end_of_month. Les paramètres de date_add valent 0 par défaut ;
+#     date_add et les limites de mois attendent une date au format YYYY-MM-DD.
+#   Booléens : not, and(other), or(other), xor(other).
+transformations: []
+
+# Identifiant unique, paire left/right unique ; champs déclarés ou transformés.
+# Exemple :
+# - id: montant
+#   left: montant_banque
+#   right: montant
+mapping: []
+
+# Règles : identifiant unique, mapping existant, operation, parameters facultatif.
+# Opérations et paramètres :
+#   Générales : equal, not_equal, contains ; contains vérifie gauche contient droite.
+#   Chaînes : starts_with, ends_with, string_similarity(threshold, algorithm),
+#     regex_match(regex_expression, regex_flags). threshold est entre 0 et 1 ;
+#     seul algorithm "levenshtein" est disponible et utilisé par défaut ;
+#     regex_flags facultatif : combinaison de i, m, s, x.
+#   Numériques : numeric_less(equal_allowed), numeric_greater(equal_allowed),
+#     numeric_tolerance(type, value). equal_allowed vaut false par défaut ;
+#     type = RELATIVE ou ABSOLUTE, value est la tolérance. type_ est aussi accepté
+#     à la place de type, mais pas les deux simultanément.
+#   Dates : date_tolerance(years, months, days, hours, minutes, seconds),
+#     date_before(equal_allowed), date_after(equal_allowed). Les tolérances sont
+#     entières et valent 0 par défaut ; equal_allowed vaut false par défaut.
+#   Booléens : and, or, xor.
+# Exemple :
+# - id: montants_egaux
+#   mapping: montant
+#   operation: equal
+#   parameters: {}
+#   personalized: false  # Facultatif ; true ne peut pas encore être validé.
+rules: []
+
+# Chaque entrée de rules référence rule ou rules, mais pas les deux.
+# rules exige logic : and | or | xor ; logic est interdit avec rule.
+# weight est numérique ; stop est facultatif, false par défaut.
+# thresholds est facultatif : ambiguous doit être inférieur ou égal à match.
+# Exemple :
+# rules:
+#   - rule: montants_egaux
+#     weight: 100
+#     stop: true
+# thresholds:
+#   match: 85
+#   ambiguous: 65
+# Score >= match : MATCH ; >= ambiguous : AMBIGUOUS ; sinon : NO_MATCH.
+decision_policy: {}
+
+# Liste ou objet ; les éléments du rapport restent à définir.
+test_report: []

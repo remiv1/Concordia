@@ -157,7 +157,7 @@ flowchart LR
 
 ## Gestion des modèles
 
-La commande `concordia model template <répertoire>` crée `model.yml` par défaut, ou `model.json` avec `--json`. L'option `--yaml` sélectionne explicitement YAML. Un fichier existant n'est jamais écrasé. Le template est un point de départ à compléter avant validation.
+La commande `concordia model template <répertoire>` crée un `model.yml` commenté par défaut. L'option `--yaml` sélectionne explicitement YAML ; `--json` crée un `model.json` standard. Dans les deux cas, un `README.md` accompagne le modèle et fournit des exemples dans les deux formats. Les ressources et leurs explications sont embarquées dans la CLI et ne nécessitent ni documentation externe ni connexion au Core. Si l'un des fichiers à créer existe déjà, la commande échoue sans l'écraser. Le template est un point de départ à compléter avant validation.
 
 `concordia model create <fichier>` accepte les fichiers `.yaml`, `.yml` et `.json`. L'identifiant fourni est conservé ; s'il est absent ou nul, un UUID est généré. La création est refusée si cet identifiant existe déjà, quelle que soit la version : une modification relève de `model update`. En cas de succès, la commande affiche l'identifiant du modèle.
 

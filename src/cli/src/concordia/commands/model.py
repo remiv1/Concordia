@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote, urlencode
@@ -28,28 +29,6 @@ _STATUS_COLORS = {
     "SURVEY": "yellow",
     "AUTONOMOUS": "green",
 }
-_TEMPLATE: dict[str, Any] = {
-    "model": {
-        "id": None,
-        "name": "",
-        "description": "",
-        "version": "0.1.0",
-        "status": "DRAFT",
-        "archived": False,
-        "metadata": {"manager": "", "author": "", "created_at": "", "updated_at": ""},
-    },
-    "sources": {
-        "left": {"name": "", "description": "", "fields": [{"name": "", "type": ""}]},
-        "right": {"name": "", "description": "", "fields": [{"name": "", "type": ""}]},
-    },
-    "transformations": [],
-    "mapping": [],
-    "rules": [],
-    "decision_policy": {},
-    "test_report": [],
-}
-
-
 class ModelLoader(yaml.SafeLoader): # pylint: disable=R0901
     """Charge les dates YAML comme des chaînes, comme en JSON."""
 
@@ -129,6 +108,21 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> o
         _exit_with_error(_INVALID_RESPONSE)
 
 
+def _write_template_files(files: list[tuple[Path, str]]) -> None:
+    created: list[Path] = []
+    for path, content in files:
+        try:
+            with path.open("x", encoding="utf-8") as output:
+                created.append(path)
+                output.write(content)
+        except OSError as error:
+            reason = "Le fichier existe déjà" if isinstance(error, FileExistsError) \
+                else "Impossible d'écrire le template"
+            partial = f" Fichiers créés ou incomplets : {', '.join(map(str, created))}." \
+                if created else ""
+            _exit_with_error(f"{reason} : {path}.{partial}")
+
+
 @model_app.command("template")
 def template(
     output_path: Path = typer.Argument(..., exists=True, file_okay=False, dir_okay=True),
@@ -139,18 +133,21 @@ def template(
     if json_file and yaml_file:
         raise typer.BadParameter("Choisissez un seul format : --json ou --yaml.")
     destination = output_path / ("model.json" if json_file else "model.yml")
-    content = (
-        json.dumps(_TEMPLATE, ensure_ascii=False, indent=2) + "\n"
-        if json_file else yaml.safe_dump(_TEMPLATE, allow_unicode=True, sort_keys=False)
-    )
+    names = ["model.json" if json_file else "model.yml", "README.md"]
+    for path in (output_path / name for name in names):
+        if path.exists() or path.is_symlink():
+            _exit_with_error(f"Le fichier existe déjà : {path}")
     try:
-        with destination.open("x", encoding="utf-8") as output:
-            output.write(content)
-    except FileExistsError:
-        _exit_with_error(f"Le fichier existe déjà : {destination}")
-    except OSError:
-        _exit_with_error(f"Impossible d'écrire le template : {destination}")
+        templates = resources.files("concordia").joinpath("templates")
+        files = [
+            (output_path / name, templates.joinpath(name).read_text(encoding="utf-8"))
+            for name in names
+        ]
+    except (OSError, UnicodeError) as error:
+        _exit_with_error(f"Impossible de lire les ressources du template : {error}")
+    _write_template_files(files)
     console().print(str(destination))
+    console().print(str(output_path / "README.md"))
 
 
 def _read_document(file_path: Path) -> dict[str, Any]:
@@ -251,7 +248,10 @@ def _fetch_model(path: str, selected_version: str | None) -> tuple[list[str], di
     version_items = cast(list[object], versions)
     document_data = cast(dict[str, Any], document)
     info: object = document_data.get("model")
-    if not all(isinstance(item, str) and item for item in version_items) or not isinstance(info, dict):
+    if (
+        not all(isinstance(item, str) and item for item in version_items)
+        or not isinstance(info, dict)
+    ):
         _exit_with_error(_INVALID_RESPONSE)
     model_info = cast(dict[str, object], info)
     actual_version = model_info.get("version")

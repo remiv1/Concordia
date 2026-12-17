@@ -1,7 +1,8 @@
 """Tests des commandes CLI de gestion des modèles."""
 import json
+import re
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 from unittest.mock import Mock
 
 import pytest
@@ -31,10 +32,110 @@ def test_template_formats_and_no_overwrite(tmp_path: Path, option: str, filename
     result = runner.invoke(app, ["model", "template", str(tmp_path), option])
     assert result.exit_code == 0, result.output
     template = yaml.safe_load((tmp_path / filename).read_text(encoding="utf-8"))
+    assert (tmp_path / "README.md").is_file()
     assert template["model"]["id"] is None
     assert template["sources"]["left"]["fields"]
     assert runner.invoke(app, ["model", "template", str(tmp_path), option]).exit_code == 1
     assert yaml.safe_load((tmp_path / filename).read_text(encoding="utf-8")) == template
+
+
+def test_template_yaml_comments_and_json_guide(tmp_path: Path) -> None:
+    """Fournit les mêmes données et des indications accessibles dans les deux formats."""
+    yaml_dir = tmp_path / "yaml"
+    json_dir = tmp_path / "json"
+    yaml_dir.mkdir()
+    json_dir.mkdir()
+    assert runner.invoke(app, ["model", "template", str(yaml_dir), "--yaml"]).exit_code == 0
+    assert runner.invoke(app, ["model", "template", str(json_dir), "--json"]).exit_code == 0
+    yaml_content = (yaml_dir / "model.yml").read_text(encoding="utf-8")
+    json_content = (json_dir / "model.json").read_text(encoding="utf-8")
+    guide = (yaml_dir / "README.md").read_text(encoding="utf-8")
+    assert guide == (json_dir / "README.md").read_text(encoding="utf-8")
+    assert yaml.safe_load(yaml_content) == json.loads(json_content)
+    examples = re.findall(r"```(json|yaml)\n(.*?)\n```", guide, re.DOTALL)
+    assert len(examples) == 10
+    for index in range(0, len(examples), 2):
+        assert examples[index][0] == "json"
+        assert examples[index + 1][0] == "yaml"
+        assert json.loads(examples[index][1]) == yaml.safe_load(examples[index + 1][1])
+    for text in (yaml_content, guide):
+        for operation in (
+            "default", "cast", "regex_replace", "subtract", "date_add",
+            "numeric_tolerance", "string_similarity", "date_tolerance",
+        ):
+            assert operation in text
+        for parameter in (
+            "target_type", "precision", "scale", "format_", "threshold",
+            "regex_flags", "equal_allowed",
+        ):
+            assert parameter in text
+        assert "levenshtein" in text
+        assert "RELATIVE" in text
+        assert "AMBIGUOUS" in text
+    assert "https://" not in guide
+    assert "# Exemple unaire" in yaml_content
+    assert "# Exemple n-aire" in yaml_content
+    assert "Exemple unaire" in guide
+    assert "Exemple n-aire" in guide
+
+
+@pytest.mark.parametrize(
+    ("option", "filename"),
+    [([], "model.yml"), (["--yaml"], "model.yml"), (["--json"], "model.json")],
+)
+@pytest.mark.parametrize("existing_readme", [True, False])
+def test_template_refuses_existing_file_without_creating_the_other(
+    tmp_path: Path, option: list[str], filename: str, existing_readme: bool
+) -> None:
+    """Ne modifie aucun fichier et ne crée pas l'autre si l'un existe déjà."""
+    existing = "README.md" if existing_readme else filename
+    existing_path = tmp_path / existing
+    existing_path.write_text("contenu existant", encoding="utf-8")
+    result = runner.invoke(app, ["model", "template", str(tmp_path), *option])
+    assert result.exit_code == 1
+    assert "existe déjà" in result.stderr
+    assert existing_path.read_text(encoding="utf-8") == "contenu existant"
+    other = filename if existing_readme else "README.md"
+    assert not (tmp_path / other).exists()
+
+
+def test_json_template_reports_partial_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Signale explicitement le fichier créé si l'écriture du guide échoue."""
+    original_open = Path.open
+
+    def failing_open(
+        path: Path, mode: str = "r", *, encoding: str | None = None,
+        errors: str | None = None, newline: str | None = None,
+    ) -> TextIO:
+        if path.name == "README.md" and mode == "x":
+            raise OSError("Écriture impossible")
+        if mode == "x":
+            return original_open(path, "x", encoding=encoding, errors=errors, newline=newline)
+        return original_open(path, "r", encoding=encoding, errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "open", failing_open)
+    result = runner.invoke(app, ["model", "template", str(tmp_path), "--json"])
+    assert result.exit_code == 1
+    assert "Fichiers créés ou incomplets" in result.stderr
+    assert str(tmp_path / "model.json") in result.stderr
+    assert (tmp_path / "model.json").exists()
+    assert not (tmp_path / "README.md").exists()
+
+
+def test_template_missing_resource_is_reported_without_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Signale une ressource absente avant toute création de fichier."""
+    monkeypatch.setattr(
+        model_commands.resources, "files", Mock(side_effect=FileNotFoundError("modèle absent"))
+    )
+    result = runner.invoke(app, ["model", "template", str(tmp_path), "--json"])
+    assert result.exit_code == 1
+    assert "Impossible de lire les ressources" in result.stderr
+    assert not (tmp_path / "model.json").exists()
+    assert not (tmp_path / "README.md").exists()
 
 
 @pytest.mark.parametrize(
@@ -249,7 +350,7 @@ def test_outputs_preserve_external_values(
     directory.mkdir()
     result = runner.invoke(app, ["model", "template", str(directory)])
     assert result.exit_code == 0, result.output
-    assert result.stdout == f"{directory / 'model.yml'}\n"
+    assert result.stdout == f"{directory / 'model.yml'}\n{directory / 'README.md'}\n"
 
     monkeypatch.setattr(model_commands, "_request", Mock(return_value=[
         {"id": "id", "name": "[red]Nom[/red]", "version": "1", "status": "DRAFT",

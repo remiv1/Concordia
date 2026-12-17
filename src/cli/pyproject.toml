@@ -42,5 +42,8 @@ concordia = "concordia.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+concordia = ["templates/*.yml", "templates/*.json", "templates/*.md"]
+
 [tool.concordia_cli]
 release-date = "2026-11-15"

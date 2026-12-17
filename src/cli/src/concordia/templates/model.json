@@ -1,0 +1,33 @@
+{
+  "model": {
+    "id": null,
+    "name": "",
+    "description": "",
+    "version": "0.1.0",
+    "status": "DRAFT",
+    "archived": false,
+    "metadata": {
+      "manager": "",
+      "author": "",
+      "created_at": "",
+      "updated_at": ""
+    }
+  },
+  "sources": {
+    "left": {
+      "name": "",
+      "description": "",
+      "fields": [{"name": "", "type": ""}]
+    },
+    "right": {
+      "name": "",
+      "description": "",
+      "fields": [{"name": "", "type": ""}]
+    }
+  },
+  "transformations": [],
+  "mapping": [],
+  "rules": [],
+  "decision_policy": {},
+  "test_report": []
+}
