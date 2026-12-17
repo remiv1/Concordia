@@ -76,7 +76,7 @@ transformations:
       - operation: "strip"
       - operation: "lower"
       - operation: "remove_accents"
-      - operation: "replace"
+      - operation: "regex_replace"
         parameters:
           pattern: "[0-9]{1}"
           replacement: "inf_10"
@@ -153,30 +153,30 @@ rules:
   - id: "counterparty_in_description"
     mapping: "counterparty"
     operation: "contains"
-    personalized: true
   
   - id: "amount_match"
     mapping: "amount"
-    operation: "numeric_less_or_equal"
+    operation: "numeric_less"
+    parameters:
+      equal_allowed: true
 
 decision_policy:
   rules:
     - rules:
-        - "regle_A"
-        - "regle_B"
-        - "regle_C"
+        - "value_date_tolerance"
+        - "description_similarity"
+        - "amount_match"
       logic: "and"
       stop: true
       weight: 100
-    - rule: "regle_A"
+    - rule: "amount_match"
       weight: 45
-    - rule: "regle_B"
-      weight: 45
-      stop: true
-    - rule: "regle_C"
-      weight: 15
-    - rule: "regle_D"
-      weight: -35
+    - rule: "value_date_tolerance"
+      weight: 25
+    - rule: "description_similarity"
+      weight: 20
+    - rule: "counterparty_in_description"
+      weight: 10
   thresholds:
     match: 85
     ambiguous: 65

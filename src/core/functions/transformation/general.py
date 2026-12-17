@@ -189,7 +189,7 @@ class General(Generic[T]):
         if target_type not in supported_types:
             raise TypeError(f"Type cible non pris en charge : {target_type}")
 
-        self._validate_cast_parameters(
+        self.validate_cast_parameters(
             target_type,
             rounding,
             precision,
@@ -212,13 +212,25 @@ class General(Generic[T]):
         return self._cast_simple(value, target_type)
 
     @staticmethod
-    def _validate_cast_parameters(
+    def validate_cast_parameters(
         target_type: type[Any],
         rounding: RoundingType | None,
         precision: int | None,
         scale: int | None,
         format_: str | None,
     ) -> None:
+        """Vérifie la compatibilité des paramètres avec le type cible.
+
+        Args:
+            target_type: Type de destination.
+            rounding: Mode d'arrondi.
+            precision: Précision numérique.
+            scale: Nombre de décimales.
+            format_: Format de date.
+
+        Raises:
+            ValueError: Si les paramètres sont incompatibles avec le type cible.
+        """
         parameter_values = {
             "rounding": rounding,
             "precision": precision,

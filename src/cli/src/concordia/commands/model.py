@@ -50,6 +50,30 @@ ModelLoader.yaml_implicit_resolvers = {
 }
 
 
+def _format_validation_errors(detail: object) -> str:
+    if not isinstance(detail, list):
+        return "Modèle invalide : détails de validation indisponibles."
+    messages: list[str] = []
+    for item in cast(list[object], detail):
+        if not isinstance(item, dict):
+            continue
+        entry = cast(dict[str, object], item)
+        message = entry.get("msg")
+        location = entry.get("loc")
+        if isinstance(message, str) and isinstance(location, list):
+            parts = [
+                f"[{part}]" if isinstance(part, int) else
+                (f".{part}" if index else str(part))
+                for index, part in enumerate(
+                    part for part in cast(list[object], location) if part != "body"
+                )
+            ]
+            messages.append(f"- {''.join(parts) or 'document'} : {message}")
+    if messages:
+        return "Modèle invalide :\n" + "\n".join(messages)
+    return "Modèle invalide : détails de validation indisponibles."
+
+
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> object:
     base_url, token = service_connection("core")
     try:
@@ -63,7 +87,10 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> o
         detail = ""
         if error.response is not None:
             try:
-                detail = json.dumps(error.response.json().get("detail", ""), ensure_ascii=False)
+                response_detail = error.response.json().get("detail", "")
+                if status == 422:
+                    _exit_with_error(_format_validation_errors(response_detail))
+                detail = json.dumps(response_detail, ensure_ascii=False)
             except (ValueError, AttributeError):
                 pass
         _exit_with_error(f"Le service Core a renvoyé le statut HTTP {status}. {detail}")

@@ -42,49 +42,49 @@ class ModelVersion(Base):
     model_id: Mapped[str] = mapped_column(
         ForeignKey("models.id", ondelete="CASCADE"),
         primary_key=True,
-        description="ID du modèle parent",
+        comment="ID du modèle parent",
     )
     model: Mapped[Model] = relationship(
         "Model", back_populates="versions",
-        description="Relation vers le modèle parent",
+        doc="Relation vers le modèle parent",
     )
     version: Mapped[str] = mapped_column(
         String,
         primary_key=True,
-        description="identifiant de la version du modèle",
+        comment="identifiant de la version du modèle",
     )
     name: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Nom du modèle",
+        comment="Nom du modèle",
     )
     description: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Description du modèle",
+        comment="Description du modèle",
     )
     status: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Statut de la version du modèle",
+        comment="Statut de la version du modèle",
     )
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False)
     manager: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Gestionnaire du modèle",
+        comment="Gestionnaire du modèle",
     )
     author: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Auteur du modèle",
+        comment="Auteur du modèle",
     )
     created_at: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Date de création du modèle",
+        comment="Date de création du modèle",
     )
     updated_at: Mapped[str] = mapped_column(
         String, nullable=False,
-        description="Date de mise à jour du modèle",
+        comment="Date de mise à jour du modèle",
     )
     document: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False,
-        description="Contenu JSONB du modèle",
+        comment="Contenu JSONB du modèle",
     )
 
     def to_document(self) -> dict[str, Any]:

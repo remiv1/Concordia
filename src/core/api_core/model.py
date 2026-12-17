@@ -1,9 +1,12 @@
 """Routes de création et de consultation des modèles."""
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, status
 
 from conf.api import SessionDep
+from functions.validate_model import validate_model as validate_document
 from models.contracts.model import ModelDocument
 from repositories.model import ModelAlreadyExistsError, ModelRepository
 
@@ -11,8 +14,11 @@ router = APIRouter(prefix="/model", tags=["model"])
 
 
 @router.post("/validate")
-def validate_model(_document: ModelDocument) -> dict[str, bool]:
+def validate_model(document: dict[str, Any]) -> dict[str, bool]:
     """Valide le document sans consulter ni modifier les modèles enregistrés."""
+    errors = validate_document(document)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors)
     return {"valid": True}
 
 

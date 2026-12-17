@@ -139,6 +139,109 @@ def test_transformed_fields_can_be_mapped(document: dict[str, Any]) -> None:
     ModelDocument.model_validate(document)
 
 
+def test_validate_reports_independent_errors_together(
+    document: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La validation retourne les erreurs structurelles, références et opérations."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    document["model"]["status"] = "invalide"
+    document["transformations"] = [{
+        "source": "right",
+        "input": "absent",
+        "pipeline": [{
+            "operation": "replace",
+            "parameters": {"pattern": "[0-9]", "replacement": "x"},
+        }],
+    }]
+    document["decision_policy"]["rules"] = [{"rule": "regle_A", "weight": 1}]
+    document["rules"].append({
+        "id": "missing_operation",
+        "mapping": "amount",
+        "operation": "inconnue",
+    })
+    with TestClient(get_app()) as client:
+        response = client.post(
+            "/model/validate",
+            json=document,
+            headers={"Authorization": "Bearer model-test-token"},
+        )
+    assert response.status_code == 422
+    details = response.json()["detail"]
+    messages = [item["msg"] for item in details]
+    assert any("absent" in message and "right" in message for message in messages)
+    assert any("regle_A" in message for message in messages)
+    assert any("pattern" in message for message in messages)
+    assert any("replacement" in message for message in messages)
+    assert any("inconnue" in message for message in messages)
+    assert any(item["loc"] == ["body", "model", "status"] for item in details)
+    assert all("input" not in item and "ctx" not in item for item in details)
+
+
+def test_validate_generated_model() -> None:
+    """Le modèle d'exemple est cohérent pour les vérifications disponibles."""
+    from pathlib import Path # pylint: disable=C0415
+    import yaml # pylint: disable=C0415
+    from functions.validate_model import validate_model # pylint: disable=C0415
+
+    path = Path(__file__).resolve().parents[2] / "generated" / "model.yml"
+    with path.open(encoding="utf-8") as file:
+        document = yaml.safe_load(file)
+    assert not validate_model(document)
+
+
+def test_validate_continues_after_malformed_transformation(
+    document: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une transformation mal formée n'empêche pas de vérifier les suivantes."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    document["transformations"] = [
+        {"source": "left", "input": "amount", "inputs": ["amount"], "pipeline": [
+            {"operation": "strip"}
+        ]},
+        {"source": "right", "input": "inexistant", "pipeline": [{
+            "operation": "cast",
+            "parameters": {"target_type": "decimal", "precision": 2, "scale": 4},
+        }]},
+    ]
+    with TestClient(get_app()) as client:
+        response = client.post(
+            "/model/validate", json=document,
+            headers={"Authorization": "Bearer model-test-token"},
+        )
+    assert response.status_code == 422
+    details = response.json()["detail"]
+    assert any(item["loc"] == ["body", "transformations", 0] for item in details)
+    assert any("inexistant" in item["msg"] for item in details)
+    assert any("precision et scale" in item["msg"] for item in details)
+
+
+def test_validate_detects_invalid_operation_values(
+    document: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Les paramètres d'opérations invalides sont rapportés ensemble."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    document["transformations"] = [{
+        "source": "left", "input": "amount", "pipeline": [{
+            "operation": "regex_replace",
+            "parameters": {"pattern": "[", "replacement": ""},
+        }],
+    }]
+    document["rules"] = [{
+        "id": "equal", "mapping": "amount", "operation": "string_similarity",
+        "parameters": {"threshold": 2, "algorithm": "inconnu"},
+    }]
+    with TestClient(get_app()) as client:
+        response = client.post(
+            "/model/validate", json=document,
+            headers={"Authorization": "Bearer model-test-token"},
+        )
+    assert response.status_code == 422
+    locations = [item["loc"] for item in response.json()["detail"]]
+    assert ["body", "transformations", 0, "pipeline", 0, "parameters", "pattern"] in locations
+    assert ["body", "rules", 0, "parameters", "threshold"] in locations
+    assert ["body", "rules", 0, "parameters", "algorithm"] in locations
+
+
 @pytest.fixture(name="model_session")
 def model_session_fixture() -> Iterator[Session]:
     """Fournit une base isolée pour les modèles."""

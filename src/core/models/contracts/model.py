@@ -139,10 +139,8 @@ class DecisionPolicy(Contract):
     thresholds: Thresholds | None = None
 
 
-class ModelDocument(Contract):
-    """Document complet décrivant un modèle, ses sources, transformations, mappings,
-    règles et politique de décision.
-    """
+class ModelStructure(Contract):
+    """Structure d'un modèle avant vérification des références."""
     model: ModelInfo
     sources: Sources
     transformations: list[Transformation]
@@ -150,6 +148,10 @@ class ModelDocument(Contract):
     rules: list[Rule]
     decision_policy: DecisionPolicy
     test_report: list[Any] | dict[str, Any]
+
+
+class ModelDocument(ModelStructure):
+    """Document complet avec vérification des références."""
 
     @model_validator(mode="after")
     def validate_references(self) -> ModelDocument:

@@ -124,6 +124,33 @@ def test_list_and_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "409" in runner.invoke(app, ["model", "ls"]).output
 
 
+def test_validate_affiche_toutes_les_erreurs_sans_donnees(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Présente les diagnostics du Core sans exposer les données transmises."""
+    model_file = tmp_path / "model.yml"
+    model_file.write_text("model: {name: secret}\n", encoding="utf-8")
+    def service_connection(_service: str) -> tuple[str, str]:
+        return "http://core", "token"
+
+    monkeypatch.setattr(model_commands, "service_connection", service_connection)
+    response = requests.Response()
+    response.status_code = 422
+    response._content = ( # type: ignore # pylint: disable=W0212
+        b'{"detail": [{"loc": ["body", "transformations", 0, "input"], '
+        b'"msg": "Champ absent", "input": {"name": "secret"}}, '
+        b'{"loc": ["body", "decision_policy", "rules", 0], "msg": "Regle inconnue"}]}'
+    )
+    monkeypatch.setattr(
+        model_commands, "send_request", Mock(side_effect=requests.HTTPError(response=response))
+    )
+    result = runner.invoke(app, ["model", "create", str(model_file), "--validate"])
+    assert result.exit_code == 1
+    assert "transformations[0].input : Champ absent" in result.output
+    assert "decision_policy.rules[0] : Regle inconnue" in result.output
+    assert "secret" not in result.output
+
+
 def test_template_defaults_to_yaml_and_rejects_both_formats(tmp_path: Path) -> None:
     """Le format par défaut est YAML et les options sont exclusives."""
     assert runner.invoke(
