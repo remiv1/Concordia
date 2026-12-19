@@ -1,4 +1,25 @@
-"""Commandes de gestion des modèles de réconciliation."""
+"""Commandes de gestion des modèles de réconciliation.
+
+.. cli::
+    - `concordia model template`: Génère un modèle vierge.
+    - `concordia model create`: Crée un modèle depuis un fichier.
+    - `concordia model update`: Met à jour un modèle existant.
+    - `concordia model ls`: Liste les modèles enregistrés.
+    - `concordia model get`: Affiche ou exporte un modèle.
+
+.. functions::
+    - `template`: Crée les fichiers de modèle de départ.
+    - `create`: Crée un modèle depuis un document.
+    - `update_model`: Met à jour un modèle depuis un document.
+    - `list_models`: Affiche les modèles enregistrés.
+    - `get_model`: Affiche ou exporte un modèle enregistré.
+
+.. class::
+    - `ModelLoader`: Charge les dates YAML comme des chaînes, comme en JSON.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import json
@@ -45,6 +66,14 @@ ModelLoader.yaml_implicit_resolvers = {
 
 
 def _format_validation_location(location: list[object]) -> str:
+    """Convertit un emplacement de validation en chemin lisible.
+
+    :param location: Éléments du chemin signalé par l'API.
+    :type location: list[object]
+
+    :returns: Chemin de champ avec indices entre crochets.
+    :rtype: str
+    """
     parts: list[str] = []
     for part in location:
         if part == "body":
@@ -57,6 +86,14 @@ def _format_validation_location(location: list[object]) -> str:
 
 
 def _format_validation_error(item: object) -> str | None:
+    """Formate un diagnostic de validation reçu de l'API.
+
+    :param item: Élément de diagnostic à convertir.
+    :type item: object
+
+    :returns: Message formaté ou ``None`` si le diagnostic est incomplet.
+    :rtype: str | None
+    """
     if not isinstance(item, dict):
         return None
     entry = cast(dict[str, object], item)
@@ -69,6 +106,14 @@ def _format_validation_error(item: object) -> str | None:
 
 
 def _format_validation_errors(detail: object) -> str:
+    """Formate la liste des diagnostics renvoyés lors d'une validation.
+
+    :param detail: Valeur de détail reçue dans la réponse HTTP.
+    :type detail: object
+
+    :returns: Message d'erreur récapitulant les diagnostics disponibles.
+    :rtype: str
+    """
     if not isinstance(detail, list):
         return "Modèle invalide : détails de validation indisponibles."
     messages: list[str] = []
@@ -82,6 +127,13 @@ def _format_validation_errors(detail: object) -> str:
 
 
 def _handle_http_error(error: requests.HTTPError) -> NoReturn:
+    """Convertit une erreur HTTP du service Core en erreur CLI.
+
+    :param error: Erreur HTTP levée par la requête.
+    :type error: requests.HTTPError
+
+    :raises typer.Exit: Après affichage du message d'erreur.
+    """
     status = error.response.status_code if error.response is not None else None
     detail = ""
     if error.response is not None:
@@ -96,6 +148,20 @@ def _handle_http_error(error: requests.HTTPError) -> NoReturn:
 
 
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> object:
+    """Envoie une requête authentifiée au service Core et décode sa réponse.
+
+    :param method: Méthode HTTP à utiliser.
+    :type method: str
+    :param path: Chemin relatif de la ressource demandée.
+    :type path: str
+    :param payload: Corps JSON facultatif de la requête.
+    :type payload: dict[str, Any] | None
+
+    :returns: Réponse JSON décodée.
+    :rtype: object
+
+    :raises typer.Exit: Si la requête ou le décodage de la réponse échoue.
+    """
     base_url, token = service_connection("core")
     try:
         response = send_request(method, f"{base_url}{path}", token, payload)
@@ -114,6 +180,13 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> o
 
 
 def _write_template_files(files: list[tuple[Path, str]]) -> None:
+    """Crée les fichiers de template sans écraser les fichiers existants.
+
+    :param files: Chemins et contenus des fichiers à créer.
+    :type files: list[tuple[Path, str]]
+
+    :raises typer.Exit: Si l'écriture d'un fichier échoue.
+    """
     created: list[Path] = []
     for path, content in files:
         try:
@@ -156,6 +229,16 @@ def template(
 
 
 def _read_document(file_path: Path) -> dict[str, Any]:
+    """Lit et valide la forme sérialisée d'un modèle YAML ou JSON.
+
+    :param file_path: Chemin du fichier de modèle.
+    :type file_path: Path
+
+    :returns: Document décodé sous forme de dictionnaire à clés textuelles.
+    :rtype: dict[str, Any]
+
+    :raises typer.Exit: Si le format ou le contenu du fichier est invalide.
+    """
     if file_path.suffix.lower() not in {".yaml", ".yml", ".json"}:
         _exit_with_error("Le fichier doit être au format YAML ou JSON.")
     try:
@@ -199,6 +282,19 @@ def update_model(
 
 
 def _submit_document(file_path: Path, validate: bool, dry_run: bool, method: str) -> None:
+    """Envoie un modèle au service Core pour validation, création ou mise à jour.
+
+    :param file_path: Chemin du document de modèle à soumettre.
+    :type file_path: Path
+    :param validate: Vérifie le document sans le créer ni le modifier.
+    :type validate: bool
+    :param dry_run: Simule l'opération sans persistance.
+    :type dry_run: bool
+    :param method: Méthode HTTP de l'opération.
+    :type method: str
+
+    :raises typer.Exit: Si la réponse du service est invalide ou signale une erreur.
+    """
     document = _read_document(file_path)
     path = "/model"
     if dry_run:
@@ -223,6 +319,13 @@ def _submit_document(file_path: Path, validate: bool, dry_run: bool, method: str
 
 
 def _print_serialized(data: object, *, json_output: bool) -> None:
+    """Affiche une valeur sérialisée en JSON ou en YAML.
+
+    :param data: Valeur à sérialiser.
+    :type data: object
+    :param json_output: Sélectionne JSON si vrai, YAML sinon.
+    :type json_output: bool
+    """
     if json_output:
         typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -275,6 +378,18 @@ def list_models(
 
 
 def _fetch_model(path: str, selected_version: str | None) -> tuple[list[str], dict[str, Any]]:
+    """Récupère un modèle et ses versions depuis le service Core.
+
+    :param path: Chemin de la ressource modèle.
+    :type path: str
+    :param selected_version: Version précise à récupérer, ou ``None``.
+    :type selected_version: str | None
+
+    :returns: Versions disponibles et document correspondant.
+    :rtype: tuple[list[str], dict[str, Any]]
+
+    :raises typer.Exit: Si la réponse du service n'a pas la forme attendue.
+    """
     query = f"?{urlencode({'version': selected_version})}" if selected_version is not None else ""
     result = _request("GET", path + query)
     if not isinstance(result, dict):

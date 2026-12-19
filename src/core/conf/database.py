@@ -1,4 +1,15 @@
-"""Module de configuration de la base de données."""
+"""Module de configuration de la base de données.
+
+.. class::
+    - `Base`: Classe de base déclarative des modèles SQLAlchemy.
+
+.. functions::
+    - `enable_foreign_keys`: Active les contraintes de clés étrangères SQLite.
+    - `get_session`: Fournit une session SQLAlchemy pour une requête.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from sqlite3 import Connection

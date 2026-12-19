@@ -1,4 +1,14 @@
-"""Gestion des ports de configuration pour la CLI Concordia."""
+"""Gestion des ports de configuration pour la CLI Concordia.
+
+.. cli::
+    - `concordia config cli ports`: Définit les ports des services Concordia.
+
+.. functions::
+    - `set_ports`: Définit un ou plusieurs ports de service.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import typer

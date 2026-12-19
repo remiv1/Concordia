@@ -1,4 +1,15 @@
-"""Persistance des modèles de réconciliation."""
+"""Persistance des modèles de réconciliation.
+
+.. class::
+    - `Model`: Identité stable et versions d'un modèle logique.
+    - `ModelVersion`: Version persistée et contenu déclaratif du modèle.
+
+.. functions::
+    - `version_key`: Convertit une version sémantique en clé de tri.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -17,7 +28,12 @@ def version_key(version: str) -> tuple[int, ...]:
 
 
 class Model(Base): # pylint: disable=R0903
-    """Identité stable d'un modèle logique."""
+    """Identité stable d'un modèle logique.
+
+    .. methods::
+        - `to_document`: Reconstruit le document d'une version du modèle.
+        - `to_dict`: Sérialise l'identité et les versions du modèle.
+    """
 
     __tablename__ = "models"
 
@@ -54,7 +70,12 @@ class Model(Base): # pylint: disable=R0903
 
 
 class ModelVersion(Base):
-    """Version d'un modèle et son contenu déclaratif."""
+    """Version d'un modèle et son contenu déclaratif.
+
+    .. methods::
+        - `to_document`: Reconstruit le document complet de la version.
+        - `to_dict`: Sérialise les métadonnées et le document de la version.
+    """
 
     __tablename__ = "model_versions"
     __table_args__ = (

@@ -1,4 +1,16 @@
-"""Modèle représentant un input pour la réconciliation."""
+"""Modèle représentant un input pour la réconciliation.
+
+.. class::
+    - `Side`: Énumération du côté associé à un input.
+    - `InputMetadata`: Métadonnées de provenance d'un input.
+    - `Input`: Données binaires et métadonnées d'un input.
+    - `InputRequest`: Corps HTTP d'une soumission encodée en Base64.
+    - `InputRun`: Inputs gauche et droit d'un rapprochement.
+    - `InputReturn`: Identifiant, date et côté d'un input enregistré.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -8,7 +20,11 @@ from enum import StrEnum
 from pydantic import BaseModel, Base64Bytes, Field, model_validator
 
 class Side(StrEnum):
-    """Enum représentant les côtés d'un input pour la réconciliation."""
+    """Enum représentant les côtés d'un input pour la réconciliation.
+
+    .. methods::
+        - `as_sql_values`: Formate les valeurs d'énumération pour une contrainte SQL.
+    """
     LEFT = "left"
     RIGHT = "right"
 
@@ -42,7 +58,11 @@ class InputRequest(BaseModel):
 
 
 class InputRun(BaseModel):
-    """Modèle représentant les inputs gauche et droit pour la réconciliation."""
+    """Modèle représentant les inputs gauche et droit pour la réconciliation.
+
+    .. methods::
+        - `validate_sides`: Vérifie que chaque input correspond à son côté.
+    """
     left: Input
     right: Input
 

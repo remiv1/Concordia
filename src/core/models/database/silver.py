@@ -1,4 +1,11 @@
-"""Persistance des jeux de données transformés."""
+"""Persistance des jeux de données transformés.
+
+.. class::
+    - `Silver`: Représente un jeu transformé et ses références d'audit.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -13,7 +20,12 @@ from functions.normalize import Dataset
 
 
 class Silver(Base):
-    """Jeu transformé et références nécessaires à son audit."""
+    """Jeu transformé et références nécessaires à son audit.
+
+    .. methods::
+        - `to_dict`: Sérialise le jeu Silver sous forme de dictionnaire.
+        - `from_dict`: Reconstruit un jeu Silver depuis un dictionnaire.
+    """
 
     __tablename__ = "silver"
     __table_args__ = (

@@ -1,0 +1,122 @@
+{
+  "model": {
+    "model": {
+      "id": "colis-lots",
+      "name": "Rapprochement des colis et lots",
+      "description": "",
+      "version": "1.0.0",
+      "status": "TEST",
+      "archived": false,
+      "metadata": {"manager": "", "author": "", "created_at": "", "updated_at": ""}
+    },
+    "sources": {
+      "left": {
+        "name": "Colis",
+        "description": "",
+        "fields": [
+          {"name": "unites", "type": "float"},
+          {"name": "articles_controles", "type": "integer"},
+          {"name": "reference", "type": "string"}
+        ]
+      },
+      "right": {
+        "name": "Lots",
+        "description": "",
+        "fields": [
+          {"name": "quantite", "type": "float"},
+          {"name": "articles_verifies", "type": "integer"},
+          {"name": "numero", "type": "string"}
+        ]
+      }
+    },
+    "transformations": [],
+    "mapping": [
+      {"id": "quantites", "left": "unites", "right": "quantite"},
+      {"id": "controle", "left": "articles_controles", "right": "articles_verifies"},
+      {"id": "references", "left": "reference", "right": "numero"}
+    ],
+    "rules": [
+      {"id": "quantites_egales", "mapping": "quantites", "operation": "equal"},
+      {"id": "controle_egal", "mapping": "controle", "operation": "equal"},
+      {"id": "references_egales", "mapping": "references", "operation": "equal"}
+    ],
+    "decision_policy": {
+      "rules": [{"rule": "quantites_egales", "weight": 85}],
+      "thresholds": {"match": 85, "ambiguous": 65}
+    },
+    "grouping": {
+      "shapes": ["1-N", "N-1", "N-M"],
+      "max_left_size": 2,
+      "max_right_size": 2,
+      "left": {"unites": "sum", "articles_controles": "sum"},
+      "right": {"quantite": "sum", "articles_verifies": "sum"},
+      "decision_policy": {
+        "rules": [
+          {"rule": "quantites_egales", "weight": 85},
+          {"rule": "controle_egal", "weight": 15}
+        ],
+        "thresholds": {"match": 85, "ambiguous": 65}
+      }
+    },
+    "test_report": []
+  },
+  "cases": {
+    "paire": {
+      "left": [{"unites": 100}],
+      "right": [{"quantite": 100}, {"quantite": 120}],
+      "expected": [[ [1], [1], 85, "match", "threshold_reached" ]]
+    },
+    "un_vers_plusieurs": {
+      "left": [{"unites": "0.30"}],
+      "right": [{"quantite": "0.10"}, {"quantite": "0.20"}],
+      "expected": [[ [1], [1, 2], 85, "match", "threshold_reached" ]]
+    },
+    "plusieurs_vers_un": {
+      "left": [{"unites": 60}, {"unites": 40}],
+      "right": [{"quantite": 100}],
+      "expected": [[ [1, 2], [1], 85, "match", "threshold_reached" ]]
+    },
+    "plusieurs_vers_plusieurs": {
+      "left": [{"unites": 35}, {"unites": 65}],
+      "right": [{"quantite": 40}, {"quantite": 60}],
+      "expected": [[ [1, 2], [1, 2], 85, "match", "threshold_reached" ]]
+    },
+    "groupes_concurrents": {
+      "left": [{"unites": 100, "articles_controles": 0}],
+      "right": [
+        {"quantite": 60, "articles_verifies": 0},
+        {"quantite": 40, "articles_verifies": 0},
+        {"quantite": 70, "articles_verifies": 1},
+        {"quantite": 30, "articles_verifies": 1}
+      ],
+      "expected": [
+        [[1], [1, 2], 100, "ambiguous", "overlap"],
+        [[1], [3, 4], 85, "ambiguous", "overlap"]
+      ]
+    },
+    "match_et_ambigu": {
+      "group_match_threshold": 90,
+      "left": [{"unites": 100, "articles_controles": 2}],
+      "right": [
+        {"quantite": 60, "articles_verifies": 1},
+        {"quantite": 40, "articles_verifies": 1},
+        {"quantite": 70, "articles_verifies": 1},
+        {"quantite": 30, "articles_verifies": 2}
+      ],
+      "expected": [
+        [[1], [1, 2], 100, "match", "threshold_reached"],
+        [[1], [3, 4], 85, "ambiguous", "below_match_threshold"]
+      ]
+    },
+    "reference_manquante": {
+      "pair_policy_rules": [
+        {"rules": ["quantites_egales", "references_egales"], "logic": "xor", "weight": 85, "stop": true},
+        {"rule": "controle_egal", "weight": -30}
+      ],
+      "left": [{"unites": 0, "reference": null, "articles_controles": 0}],
+      "right": [{"quantite": 0, "numero": "LOT-1", "articles_verifies": 0}],
+      "expected": [[ [1], [1], 85, "match", "threshold_reached" ]],
+      "rule_results": {"quantites_egales": "passed", "references_egales": "not_evaluable"}
+    }
+  }
+}

@@ -1,4 +1,13 @@
-"""Fonctions communes aux commandes des services Concordia."""
+"""Fonctions communes aux commandes des services Concordia.
+
+.. functions::
+    - `exit_with_error`: Affiche une erreur et interrompt la commande.
+    - `service_connection`: Récupère l'adresse et le jeton d'un service configuré.
+    - `send_request`: Envoie une requête HTTP authentifiée.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import Any, NoReturn
@@ -17,8 +26,10 @@ HTTP_PREFIX = "http"
 def exit_with_error(message: str) -> NoReturn:
     """Affiche une erreur et interrompt la commande.
 
-    Args:
-        message: Message à afficher.
+    :param message: Message à afficher avant d'interrompre la commande.
+    :type message: str
+
+    :raises typer.Exit: Interrompt la commande avec un code de sortie non nul.
     """
     console(error=True).print(message, style="red")
     raise typer.Exit(code=1)
@@ -27,11 +38,13 @@ def exit_with_error(message: str) -> NoReturn:
 def service_connection(service: str) -> tuple[str, str]:
     """Récupère l'adresse et le token d'un service.
 
-    Args:
-        service: Nom du service dont le port est utilisé.
+    :param service: Nom du service dont le port est utilisé.
+    :type service: str
 
-    Returns:
-        Adresse de base et token standard.
+    :returns: Adresse de base et token standard.
+    :rtype: tuple[str, str]
+
+    :raises typer.Exit: Si le token ou la configuration du service est indisponible.
     """
     try:
         token = get_token("stdr")
@@ -51,14 +64,19 @@ def send_request(
 ) -> requests.Response:
     """Envoie une requête authentifiée et vérifie son statut.
 
-    Args:
-        method: Méthode HTTP.
-        url: Adresse de la requête.
-        token: Token standard.
-        payload: Données JSON éventuelles.
+    :param method: Méthode HTTP.
+    :type method: str
+    :param url: Adresse complète de la requête.
+    :type url: str
+    :param token: Jeton standard d'authentification.
+    :type token: str
+    :param payload: Données JSON éventuelles.
+    :type payload: dict[str, Any] | None
 
-    Returns:
-        Réponse HTTP valide.
+    :returns: Réponse HTTP après vérification de son statut.
+    :rtype: requests.Response
+
+    :raises requests.RequestException: Si la requête échoue ou renvoie un statut d'erreur.
     """
     response = requests.request(
         method,

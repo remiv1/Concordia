@@ -10,7 +10,7 @@ Concordia dispose notamment :
 - d'une [API de gestion des modèles](../src/core/api_core/model.py) permettant leur création, leur validation et leur consultation ;
 - d'une [API d'ingestion](../src/core/api_input/input.py) qui accepte des données CSV, JSON ou XLSX et stocke les données converties.
 
-La préparation Bronze → Silver est disponible ; le moteur complet de rapprochement et son orchestration restent à concevoir. Les architectures ci-dessous sont donc des **propositions**, et non des fonctionnalités déjà disponibles dans leur intégralité.
+La préparation Bronze → Silver, le moteur en mémoire et l'exécution asynchrone persistée sont disponibles dans le Core. Les variantes d'architecture ci-dessous décrivent aussi des évolutions non implémentées.
 
 Pour les illustrer, la source gauche contient des opérations bancaires et la source droite des écritures comptables. Le modèle décrit notamment comment calculer un montant comptable comparable, quels champs comparer et comment interpréter les résultats.
 
@@ -25,6 +25,45 @@ En cas de succès, la réponse `201` contient pour chaque côté `bronze_id`, `s
 `DELETE /run/bronze/{bronze_id}` supprime explicitement Bronze et met à `null` les références Silver associées ; `DELETE /run/silver/{silver_id}` supprime explicitement Silver. La version d'un modèle référencée par Silver ne peut pas être supprimée. Le côté du run est porté par Silver et ne dépend pas du côté mutable associé à Bronze.
 
 Les tables `bronze` et `silver` sont créées au démarrage sur une nouvelle base. Aucune migration des anciennes bases `inputs` n'est prévue à ce stade de développement.
+
+## Rapprochement Silver → décisions
+
+Le worker Core utilise le moteur en mémoire pour évaluer deux jeux Silver, puis persiste ses décisions. Les paires utilisent `decision_policy`. Un modèle peut en plus déclarer `grouping`, avec ses propres seuils et règles de décision :
+
+```yaml
+grouping:
+  shapes: ["1-N", "N-1", "N-M"]
+  max_left_size: 2
+  max_right_size: 2
+  left:
+    unites: sum
+  right:
+    quantite: sum
+  decision_policy:
+    rules:
+      - rule: quantites_egales
+        weight: 85
+    thresholds:
+      match: 85
+      ambiguous: 65
+```
+
+Les champs `unites` et `quantite` et la règle `quantites_egales` sont des exemples définis par le modèle. `N` et `M` désignent au moins deux lignes. Pour chaque côté susceptible de contenir plusieurs lignes, tout champ lu par une règle de groupe doit déclarer une agrégation ; seule la somme décimale est disponible. Sur un côté à une seule ligne, la valeur de cette ligne est utilisée telle qu'elle serait pour une paire.
+
+- Une valeur absente, nulle ou vide rend la règle non évaluable. Ce résultat et les champs concernés sont tracés ; la règle compte comme fausse pour `and`, `or` et `xor`. `xor` exige exactement une règle vraie. Zéro et `false` ne sont pas des valeurs manquantes.
+- Les conditions vraies ajoutent leur poids, dans l'ordre déclaré ; `stop` n'agit qu'après l'ajout du poids d'une condition vraie. Les seuils sont inclusifs. Un candidat sous le seuil `ambiguous` n'est pas retourné.
+- Si plusieurs candidats atteignent leur seuil de confirmation et partagent une ligne, ils deviennent tous ambigus, même si leurs scores diffèrent. Un candidat déjà sous le seuil de confirmation reste visible sans bloquer un match.
+- Le moteur compte les paires et groupes avant de les évaluer. Il refuse l'ensemble si la limite de candidats est dépassée ; il ne renvoie pas de résultat partiel. Les décisions identifient les lignes par leur position dans chaque jeu Silver, à partir de 1.
+
+## API des runs asynchrones
+
+- `POST /run` reçoit `model_id`, `left_bronze_id`, `right_bronze_id` et, facultativement, `model_version`. Sans version explicite, le Core sélectionne la dernière version non archivée. Une référence inconnue ou l'absence de version non archivée lors d'une sélection automatique donne `404`. Sinon, le Core fige le document et le numéro de version dans le run, puis répond `202 Accepted` avec l'identifiant, la version choisie, le statut `pending` et l'en-tête `Location: /run/{id}`.
+- `GET /run/{id}` retourne l'état, les références Bronze et Silver et, en cas d'échec, un objet `error` avec `code` et `message`. Un run inconnu donne `404`.
+- `GET /run/{id}/results` retourne `decisions`, `matches` et `ambiguous` pour un run `completed`. Chaque décision contient les positions Silver, le score décimal sous forme de chaîne, le statut, le motif et la trace des règles. La route répond `409` tant que le run n'est pas `completed`, y compris en cas d'échec, et `404` pour un identifiant inconnu.
+
+SQLite sert de file persistante. Supervisor lance un seul worker, distinct des processus HTTP. Le worker passe un run de `pending` à `running`, utilise le même instantané du modèle pour préparer Silver et rapprocher les données, puis publie les deux Silver, les décisions et `completed` dans une même transaction. Une erreur de traitement est enregistrée avec le statut `failed`. Au redémarrage du worker, les `running` sont marqués `failed` avec le code `interrupted` ; les `pending` restent dans la file. Une nouvelle soumission crée un nouvel identifiant et capture la définition alors en vigueur.
+
+Un run protège ses références Bronze, Silver et la version du modèle contre la suppression. Les routes de suppression Bronze ou Silver répondent `409` pour ces jeux. Le comportement de `POST /run/transform` reste inchangé.
 
 ## 1. Exécution directe en mémoire
 
@@ -110,7 +149,7 @@ flowchart LR
 4. Exécuter transformations, recherche de candidats, règles et décision.
 5. Consulter le statut, puis récupérer les résultats et le bilan.
 
-Les statuts et les routes de run seraient à définir ; par exemple : **en attente**, **en cours**, **terminé** et **en échec**.
+Le Core implémente ce parcours avec les statuts `pending`, `running`, `completed` et `failed`, décrits dans le contrat HTTP ci-dessus.
 
 ### Avantages et limites du deuxième modèle
 
@@ -180,7 +219,7 @@ Cette architecture convient à une évolution après mesure des volumes et des p
 
 ## Recommandation et décisions à prendre
 
-L'architecture 2 est privilégiée pour le MVP, avec un moteur initialement simple, éventuellement en mémoire dans le worker. Elle rend le run et sa traçabilité explicites sans imposer immédiatement une infrastructure d'indexation complexe. L'architecture 3 pourrait ensuite optimiser la recherche de candidats sans changer le principe général du run.
+L'architecture 2 est implémentée pour le MVP, avec un moteur en mémoire dans le worker. Elle rend le run et sa traçabilité explicites sans infrastructure d'indexation. L'architecture 3 pourrait ensuite optimiser la recherche de candidats sans changer le principe général du run.
 
 Dans tous les cas, plusieurs décisions métier restent à formaliser : correspondances **un-à-un ou multiples**, traitement des candidats concurrents, gestion des valeurs absentes, conservation des données et niveau de détail des explications.
 

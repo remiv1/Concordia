@@ -181,12 +181,12 @@ def test_validate_generated_model() -> None:
     """Le modèle d'exemple est cohérent pour les vérifications disponibles."""
     from pathlib import Path # pylint: disable=C0415
     import yaml # pylint: disable=C0415
-    from functions.validate_model import validate_model # pylint: disable=C0415
+    from functions.validate_model import ModelValidator # pylint: disable=C0415
 
     path = Path(__file__).resolve().parents[2] / "generated" / "model.yml"
     with path.open(encoding="utf-8") as file:
         document = yaml.safe_load(file)
-    assert not validate_model(document)
+    assert not ModelValidator().validate(document)
 
 
 def test_validate_continues_after_malformed_transformation(
@@ -318,9 +318,13 @@ def test_model_routes_create_validate_and_dry_run(
         ("DRAFT", "0.9.9", "DRAFT", False),
     ],
 )
-def test_update_version_and_status_rules(
-    document: dict[str, Any], model_session: Session,
-    old_status: str, new_version: str, new_status: str, allowed: bool,
+def test_update_version_and_status_rules( # pylint: disable=R0913,R0917
+    document: dict[str, Any],
+    model_session: Session,
+    old_status: str,
+    new_version: str,
+    new_status: str,
+    allowed: bool,
 ) -> None:
     """Applique les transitions de version et de statut à la dernière version."""
     document["model"].update(id="model", version="1.0.0", status=old_status)
@@ -331,7 +335,9 @@ def test_update_version_and_status_rules(
     if not allowed:
         with pytest.raises(model_repository.ModelUpdateError):
             repository.update(updated)
-        assert model_session.get(ModelVersion, ("model", "1.0.0")).archived is False
+        model = model_session.get(ModelVersion, ("model", "1.0.0"))
+        assert model is not None
+        assert model.archived is False
         assert len(list(model_session.scalars(select(ModelVersion)))) == 1
         return
     assert repository.update(updated) == "model"
@@ -344,7 +350,8 @@ def test_update_version_and_status_rules(
 
 
 def test_update_archived_versions_and_simulation(
-    document: dict[str, Any], model_session: Session
+    document: dict[str, Any],
+    model_session: Session,
 ) -> None:
     """Protège l'historique et annule l'archivage et la création en simulation."""
     document["model"].update(id="model", version="1.0.0", archived=True)
@@ -361,13 +368,15 @@ def test_update_archived_versions_and_simulation(
     repository.update(ModelDocument.model_validate(document))
     document["model"].update(version="1.0.2", name="Suivant")
     repository.update(ModelDocument.model_validate(document), dry_run=True)
-    assert model_session.get(ModelVersion, ("model", "1.0.1")).archived is False
+    model = model_session.get(ModelVersion, ("model", "1.0.1"))
+    assert model is not None
+    assert model.archived is False
     assert model_session.get(ModelVersion, ("model", "1.0.2")) is None
     document["model"].update(version="1.0.1", archived=True)
     repository.update(ModelDocument.model_validate(document), dry_run=True)
-    assert model_session.get(ModelVersion, ("model", "1.0.1")).archived is False
+    assert model.archived is False
     repository.update(ModelDocument.model_validate(document))
-    assert model_session.get(ModelVersion, ("model", "1.0.1")).archived is True
+    assert model.archived is True
     document["model"].update(version="1.0.0", archived=False)
     with pytest.raises(model_repository.ModelUpdateError):
         repository.update(ModelDocument.model_validate(document))

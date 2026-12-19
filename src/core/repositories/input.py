@@ -1,4 +1,11 @@
-"""Module pour la gestion des inputs dans le dépôt."""
+"""Module pour la gestion des inputs dans le dépôt.
+
+.. class::
+    - `InputRepository`: Enregistre les inputs et prépare leur réponse.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
@@ -11,9 +18,19 @@ from functions.normalize import convert_input
 
 
 class InputRepository:
-    """Classe pour la gestion des inputs dans le dépôt."""
+    """Classe pour la gestion des inputs dans le dépôt.
+
+    .. methods::
+        - `add`: Ajoute un input au dépôt ou réutilise un input identique.
+        - `commit`: Valide la transaction et prépare les données de retour.
+    """
 
     def __init__(self, session: Session) -> None:
+        """Initialise le dépôt avec la session de base de données.
+
+        :param session: Session SQLAlchemy utilisée pour les opérations.
+        :type session: Session
+        """
         self.session = session
         self.return_data: InputReturn
         self.data: DBBronze
@@ -80,4 +97,5 @@ class InputRepository:
             raise
 
     def _set_return_data(self) -> None:
+        """Construit la réponse à partir de l'enregistrement Bronze courant."""
         self.return_data = InputReturn(id=self.data.id, side=Side(self.data.side))

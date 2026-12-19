@@ -1,4 +1,11 @@
-"""Module principal de l'API cœur."""
+"""Module principal de l'API cœur.
+
+.. functions::
+    - `get_app`: Construit l'application FastAPI du service Core.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from fastapi import FastAPI

@@ -1,13 +1,33 @@
-"""Module pour les règles de données."""
+"""Module pour les règles de données.
+
+.. class::
+    - `Datal`: Compare des valeurs représentant des dates.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from calendar import monthrange
 from datetime import datetime, timedelta
 
 class Datal:
-    """Classe pour les règles de données."""
+    """Classe pour les règles de données.
+
+    .. methods::
+        - `tolerance`: Vérifie si les dates respectent la tolérance donnée.
+        - `date_before`: Vérifie si la date gauche précède la date droite.
+        - `date_after`: Vérifie si la date gauche suit la date droite.
+    """
 
     def __init__(self, left: str, right: str):
+        """Initialise la règle avec les deux dates au format ISO.
+
+        :param left: Date du côté gauche.
+        :type left: str
+        :param right: Date du côté droit.
+        :type right: str
+        """
         self.left = left
         self.right = right
 

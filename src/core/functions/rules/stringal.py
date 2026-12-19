@@ -1,18 +1,33 @@
-"""Module pour les règles de chaînes de caractères."""
+"""Module pour les règles de chaînes de caractères.
+
+.. class::
+    - `Stringal`: Compare des chaînes de caractères.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import re
 
 
 class Stringal:
-    """Classe pour les règles de chaînes de caractères."""
+    """Classe pour les règles de chaînes de caractères.
+
+    .. methods::
+        - `starts_with`: Vérifie si la chaîne gauche commence par la droite.
+        - `ends_with`: Vérifie si la chaîne gauche se termine par la droite.
+        - `string_similarity`: Évalue une similarité normalisée de Levenshtein.
+        - `regex_match`: Vérifie une expression régulière sur les deux chaînes.
+    """
 
     def __init__(self, left: str, right: str) -> None:
         """Initialise les chaînes à comparer.
 
-        Args:
-            left: La chaîne de gauche.
-            right: La chaîne de droite.
+        :param left: Chaîne du côté gauche.
+        :type left: str
+        :param right: Chaîne du côté droit.
+        :type right: str
         """
         self.left = left
         self.right = right
@@ -20,16 +35,16 @@ class Stringal:
     def starts_with(self) -> bool:
         """Vérifie si la chaîne de gauche commence par celle de droite.
 
-        Returns:
-            ``True`` si la chaîne de gauche commence par celle de droite.
+        :returns: ``True`` si la chaîne de gauche commence par celle de droite.
+        :rtype: bool
         """
         return self.left.startswith(self.right)
 
     def ends_with(self) -> bool:
         """Vérifie si la chaîne de gauche se termine par celle de droite.
 
-        Returns:
-            ``True`` si la chaîne de gauche se termine par celle de droite.
+        :returns: ``True`` si la chaîne de gauche se termine par celle de droite.
+        :rtype: bool
         """
         return self.left.endswith(self.right)
 
@@ -41,15 +56,15 @@ class Stringal:
     ) -> bool:
         """Vérifie la similarité de Levenshtein normalisée entre les deux chaînes.
 
-        Args:
-            threshold: Seuil inclusif compris entre 0 et 1.
-            algorithm: Algorithme à utiliser. Seul ``levenshtein`` est pris en charge.
+        :param threshold: Seuil inclusif compris entre 0 et 1.
+        :type threshold: float
+        :param algorithm: Algorithme à utiliser ; seul ``levenshtein`` est pris en charge.
+        :type algorithm: str
 
-        Returns:
-            ``True`` si la similarité atteint le seuil.
+        :returns: ``True`` si la similarité atteint le seuil.
+        :rtype: bool
 
-        Raises:
-            ValueError: Si le seuil ou l'algorithme n'est pas pris en charge.
+        :raises ValueError: Si le seuil ou l'algorithme n'est pas pris en charge.
         """
         if not 0 <= threshold <= 1:
             raise ValueError("Le seuil de similarité doit être compris entre 0 et 1.")
@@ -72,16 +87,16 @@ class Stringal:
     ) -> bool:
         """Vérifie si les deux chaînes correspondent à la même expression régulière.
 
-        Args:
-            regex_expression: Expression régulière à rechercher dans les deux chaînes.
-            regex_flags: Drapeaux parmi ``i``, ``m``, ``s`` et ``x``.
+        :param regex_expression: Expression régulière à rechercher dans les deux chaînes.
+        :type regex_expression: str
+        :param regex_flags: Drapeaux parmi ``i``, ``m``, ``s`` et ``x``.
+        :type regex_flags: str
 
-        Returns:
-            ``True`` si l'expression correspond aux deux chaînes.
+        :returns: ``True`` si l'expression correspond aux deux chaînes.
+        :rtype: bool
 
-        Raises:
-            ValueError: Si un drapeau n'est pas pris en charge.
-            re.error: Si l'expression régulière est invalide.
+        :raises ValueError: Si un drapeau n'est pas pris en charge.
+        :raises re.error: Si l'expression régulière est invalide.
         """
         flag_values = {
             "i": re.IGNORECASE,
@@ -103,7 +118,16 @@ class Stringal:
 
 
 def _levenshtein_distance(left: str, right: str) -> int:
-    """Calcule la distance de Levenshtein avec une mémoire linéaire."""
+    """Calcule la distance de Levenshtein avec une mémoire linéaire.
+
+    :param left: Première chaîne à comparer.
+    :type left: str
+    :param right: Seconde chaîne à comparer.
+    :type right: str
+
+    :returns: Nombre minimal d'insertions, suppressions ou substitutions.
+    :rtype: int
+    """
     if len(left) < len(right):
         left, right = right, left
 

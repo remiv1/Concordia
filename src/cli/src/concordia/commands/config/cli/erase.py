@@ -1,4 +1,14 @@
-"""Réinitialisation de la configuration de la CLI Concordia."""
+"""Réinitialisation de la configuration de la CLI Concordia.
+
+.. cli::
+    - `concordia config cli erase`: Réinitialise la configuration et supprime les jetons.
+
+.. functions::
+    - `erase`: Réinitialise la configuration et supprime les jetons enregistrés.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import subprocess

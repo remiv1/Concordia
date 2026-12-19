@@ -1,11 +1,36 @@
-"""Fonctions de transformation spécifiques aux chaînes de caractères."""
+"""Fonctions de transformation spécifiques aux chaînes de caractères.
+
+.. class::
+    - `Stringal`: Applique des transformations à des chaînes de caractères.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import re
 import unicodedata
 
 class Stringal:
-    """Classe regroupant les fonctions de transformation spécifiques aux chaînes de caractères."""
+    """Classe regroupant les fonctions de transformation spécifiques aux chaînes de caractères.
+
+    .. methods::
+        - `strip`: Supprime les espaces en début et fin de chaîne.
+        - `lstrip`: Supprime les espaces en début de chaîne.
+        - `rstrip`: Supprime les espaces en fin de chaîne.
+        - `lower`: Convertit la chaîne en minuscules.
+        - `upper`: Convertit la chaîne en majuscules.
+        - `capitalize`: Met la première lettre en majuscule.
+        - `casefold`: Normalise la casse pour les comparaisons.
+        - `replace`: Remplace une sous-chaîne.
+        - `regex_replace`: Remplace les occurrences d'une expression régulière.
+        - `remove_prefix`: Supprime le préfixe indiqué.
+        - `remove_suffix`: Supprime le suffixe indiqué.
+        - `substring`: Extrait une tranche de la chaîne.
+        - `normalize_whitespace`: Réduit les espaces consécutifs.
+        - `remove_accents`: Supprime les accents.
+        - `alphanumeric_only`: Conserve uniquement les caractères alphanumériques.
+    """
 
     def __init__(self, value: str) -> None:
         """Initialise la classe Stringal."""

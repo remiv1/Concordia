@@ -1,4 +1,14 @@
-"""Gestion de l'élévation des privilèges pour la CLI Concordia."""
+"""Gestion de l'élévation des privilèges pour la CLI Concordia.
+
+.. functions::
+    - `is_windows`: Indique si la plateforme courante est Windows.
+    - `is_macos`: Indique si la plateforme courante est macOS.
+    - `has_privileges`: Vérifie si le processus dispose de privilèges élevés.
+    - `elevate`: Redémarre la CLI avec les privilèges requis.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import os

@@ -3,8 +3,17 @@ Concordia CLI
 
 Interface en ligne de commande pour le projet Concordia.
 
-.. module_author:: Rémi Verschuur <rverschuur@audit-io.fr>
-.. version:: 0.1.0
+.. cli::
+    - `concordia`: Lance l'interface en ligne de commande.
+    - `concordia --version`: Affiche la version et les informations du paquet.
+
+.. functions::
+    - `show_version`: Affiche les informations de version lorsqu'elles sont demandées.
+    - `main`: Point d'entrée principal de la CLI.
+    - `callback`: Traite les options globales de la CLI.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
 """
 from __future__ import annotations
 
@@ -12,7 +21,7 @@ from importlib.metadata import metadata, version
 
 import typer
 
-from .commands import config_app, health_app, model_app, ports_app
+from .commands import config_app, health_app, model_app, ports_app, run_app
 from .output import console
 
 app = typer.Typer(
@@ -23,6 +32,7 @@ app.add_typer(config_app, name="config")
 app.add_typer(health_app, name="health")
 app.add_typer(model_app, name="model")
 app.add_typer(ports_app, name="ports")
+app.add_typer(run_app, name="run")
 
 def show_version(value: bool) -> bool:
     """Affiche la version de la CLI si `value` est True."""

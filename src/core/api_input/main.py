@@ -1,4 +1,11 @@
-"""Module principal de l'API d'entrée."""
+"""Module principal de l'API d'entrée.
+
+.. functions::
+    - `get_app`: Construit l'application FastAPI du service Input.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from fastapi import FastAPI

@@ -1,4 +1,18 @@
-"""Module de transformation des données."""
+"""Module de transformation des données.
+
+.. class::
+    - `GeneralTransfo`: Transformations générales et conversions de type.
+    - `BoolealTransfo`: Transformations booléennes.
+    - `DatalTransfo`: Transformations de dates.
+    - `NumericalTransfo`: Transformations numériques.
+    - `StringalTransfo`: Transformations de chaînes de caractères.
+
+.. functions::
+    - `get_class_and_method`: Résout la classe et la méthode d'une opération.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import cast

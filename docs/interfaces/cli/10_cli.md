@@ -54,35 +54,35 @@ concordia [--help|--version/-v]
     │    ├── create <path/to/file.format> [--validate] [--dry-run]
     │    └── update <input/path/file.format> [--validate] [--dry-run]
     │
-    └── run <model_id> <data> --output [file|database|stdout] [--json|--csv] [--port <listening_port>]
+    └── run
+         ├── start <model_id> <uuid_gauche,uuid_droit> [--model-version <version>]
+         ├── status <run_uuid>
+         └── results <run_uuid> [--output <fichier.json> | <listening_port>]
 ```
 
 La commande `concordia config cli erase` restaure les valeurs par défaut de la configuration et supprime les tokens du trousseau utilisateur. Elle demande une confirmation, sauf avec `--yes`. Les ports configurables doivent être compris entre 1 et 65535 ; seules les options fournies sont modifiées.
 
 Les résultats sont affichés sur la sortie standard et les erreurs sur la sortie d'erreur. Les sorties JSON restent exploitables par les scripts ; les identifiants et les chemins retournés seuls ne sont pas décorés.
 
-> _**Lors du run, `<data>` peut être soit `<input_uuid>,<input_uuid>` ou `<contractual_json>`.
-
-Cela pourrait ressembler à :
-
-```bash
-concordia run my_model_id "input_uuid1,input_uuid2" --output file --json
-concordia run my_model_id '{"source": {"left": [...], "right": [...]}}' --output database
-```
-
-Ainsi un pipeline complet pourrait ressembler à :
+### Lancer un rapprochement
 
 ```bash
 LEFT=$(concordia ports input left invoices.xlsx --xlsx)
 RIGHT=$(concordia ports input right payments.xlsx --xlsx)
 
-concordia ports output ./result.csv --timeout 30
-concordia run "$MODEL" "$LEFT,$RIGHT" --output file --csv
+RUN=$(concordia run start "$MODEL" "$LEFT,$RIGHT")
+concordia run status "$RUN"
+
+# Une fois le statut completed :
+concordia run results "$RUN"
+concordia run results "$RUN" --output ./result.json
 ```
+
+`start` affiche l'UUID du run sans attendre sa fin. Le premier UUID Bronze désigne le côté gauche, le second le côté droit. Le Core fige la dernière version non archivée du modèle par défaut ; `--model-version` permet d'en demander une autre. `status` affiche le JSON du Core, y compris le motif si le statut est `failed`. `results` affiche le JSON sur stdout ou le copie dans un nouveau fichier sans écrasement. Tant que le statut n'est pas `completed`, la commande signale l'erreur sur stderr et ne crée aucun fichier. L'export CSV n'est pas pris en charge par ces commandes.
 
 Le format d'un input doit être précisé avec exactement une option parmi `--xlsx`, `--csv` et `--json`; l'extension du fichier n'est pas utilisée. Un fichier peut donc être transmis sans extension. Les commandes `left` et `right` affichent uniquement l'identifiant de l'input en cas de succès.
 
-Conceptuellement, nous aurons le flux suivant :
+Pour un futur transfert vers `ports output`, le flux envisagé est le suivant :
 
 ```mermaid
 ---

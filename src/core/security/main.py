@@ -3,7 +3,11 @@
 Ce module fournit des fonctions pour vérifier la validité des jetons bearer
 dans les requêtes HTTP entrantes.
 
-.. module_author:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. functions::
+    - `verify_bearer_token`: Vérifie le jeton bearer standard d'une requête.
+    - `verify_conf_bearer_token`: Vérifie le jeton bearer de configuration.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
 .. version:: 1.0.0
 """
 from __future__ import annotations

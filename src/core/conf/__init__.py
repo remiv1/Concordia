@@ -3,7 +3,11 @@
 Ce module initialise le package de configuration et peut contenir des
 paramètres globaux ou des importations nécessaires pour les sous-modules.
 
-.. module_author:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. functions::
+    - `get_min_len_token`: Lit la longueur minimale requise pour un jeton.
+    - `build_health_response`: Construit la réponse de santé de l'API.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
 .. version:: 1.0.0
 """
 from __future__ import annotations

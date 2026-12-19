@@ -1,4 +1,14 @@
-"""Affichage de la configuration pour la CLI Concordia."""
+"""Affichage de la configuration pour la CLI Concordia.
+
+.. cli::
+    - `concordia config cli show`: Affiche la configuration sans révéler les jetons.
+
+.. functions::
+    - `show`: Affiche la configuration de la CLI Concordia.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import cast
@@ -27,6 +37,13 @@ def show(json_output: bool = typer.Option(
     config = load_config()
 
     def token_status(token_id: TokenID) -> str:
+        """Indique si un jeton est disponible dans le trousseau.
+
+        :param token_id: Identifiant du jeton à vérifier.
+        :type token_id: TokenID
+        :returns: ``"OK"``, ``"NOT SET"`` ou ``"INDISPONIBLE"``.
+        :rtype: str
+        """
         try:
             return "OK" if get_token(token_id) else "NOT SET"
         except (keyring.errors.NoKeyringError, KeyringAccessError):

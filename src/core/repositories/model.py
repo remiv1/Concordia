@@ -1,4 +1,19 @@
-"""Gestion de la persistance des modèles."""
+"""Gestion de la persistance des modèles.
+
+Les erreurs métier associées sont :class:`ModelAlreadyExistsError`,
+:class:`ModelNotFoundError` et :class:`ModelUpdateError`.
+
+.. errorclass::
+    - `ModelAlreadyExistsError`: Un modèle porte déjà cet identifiant.
+    - `ModelNotFoundError`: Le modèle demandé n'existe pas.
+    - `ModelUpdateError`: La mise à jour ne respecte pas les règles métier.
+
+.. class::
+    - `ModelRepository`: Accède aux modèles et gère leurs versions persistées.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from uuid import uuid4
@@ -25,6 +40,14 @@ class ModelUpdateError(ValueError):
 
 
 def _version_values(document: ModelDocument) -> dict[str, Any]:
+    """Extrait les valeurs persistées d'une version de modèle.
+
+    :param document: Document validé de la version à enregistrer.
+    :type document: ModelDocument
+
+    :returns: Attributs ORM correspondant aux métadonnées et au contenu.
+    :rtype: dict[str, Any]
+    """
     info = document.model
     metadata = info.metadata
     return {
@@ -41,6 +64,18 @@ def _version_values(document: ModelDocument) -> dict[str, Any]:
 
 
 def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
+    """Vérifie si le document constitue une transition vers une nouvelle version.
+
+    :param current: Dernière version actuellement enregistrée.
+    :type current: ModelVersion
+    :param document: Document décrivant la version souhaitée.
+    :type document: ModelDocument
+
+    :returns: ``True`` si une nouvelle version doit être créée.
+    :rtype: bool
+
+    :raises ModelUpdateError: Si la transition de version ou de statut est interdite.
+    """
     info = document.model
     old = version_key(current.version)
     new = version_key(info.version)
@@ -69,9 +104,21 @@ def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
 
 
 class ModelRepository:
-    """Accès aux modèles enregistrés."""
+    """Accès aux modèles enregistrés.
+
+    .. methods::
+        - `list_models`: Liste les versions enregistrées.
+        - `get`: Récupère un modèle par son identifiant.
+        - `create`: Crée un modèle ou simule sa création.
+        - `update`: Met à jour une version ou crée sa successeure.
+    """
 
     def __init__(self, session: Session) -> None:
+        """Initialise le dépôt avec la session de base de données.
+
+        :param session: Session SQLAlchemy utilisée pour les opérations.
+        :type session: Session
+        """
         self.session = session
 
     def list_models(self) -> list[ModelVersion]:

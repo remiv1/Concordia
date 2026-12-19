@@ -1,4 +1,11 @@
-"""Module pour les règles numériques."""
+"""Module pour les règles numériques.
+
+.. class::
+    - `Numerical`: Compare des valeurs numériques.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import Literal, overload
@@ -7,7 +14,13 @@ from decimal import Decimal
 Numeric = int | float | Decimal
 
 class Numerical:
-    """Classe pour les règles numériques."""
+    """Classe pour les règles numériques.
+
+    .. methods::
+        - `less_than`: Compare les valeurs selon l'ordre croissant.
+        - `greater_than`: Compare les valeurs selon l'ordre décroissant.
+        - `tolerance`: Vérifie une tolérance numérique absolue ou relative.
+    """
     @overload
     def __init__(self, left: int, right: int) -> None: ...
     @overload
@@ -15,6 +28,13 @@ class Numerical:
     @overload
     def __init__(self, left: Decimal, right: Decimal) -> None: ...
     def __init__(self, left: Numeric, right: Numeric) -> None:
+        """Initialise la règle avec deux valeurs numériques de même type.
+
+        :param left: Valeur numérique du côté gauche.
+        :type left: Numeric
+        :param right: Valeur numérique du côté droit.
+        :type right: Numeric
+        """
         self.left = left
         self.right = right
 

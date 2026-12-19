@@ -1,12 +1,28 @@
-"""Routes de préparation et de suppression des jeux de données."""
+"""Routes de préparation et de suppression des jeux de données.
+
+.. functions::
+    - `transform`: Prépare et persiste les jeux Bronze et Silver d'un run.
+    - `delete_bronze`: Supprime un jeu Bronze.
+    - `delete_silver`: Supprime un jeu Silver.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response, status
+from sqlalchemy.exc import IntegrityError
 
 from conf.api import SessionDep
-from models.contracts.run import TransformRequest, TransformResult
+from models.contracts.run import (
+    RunCreate,
+    RunDetails,
+    RunResults,
+    TransformRequest,
+    TransformResult,
+)
 from models.database.bronze import Bronze
 from models.database.silver import Silver
 from repositories.run import (
@@ -17,6 +33,17 @@ from repositories.run import (
 )
 
 router = APIRouter(prefix="/run", tags=["run"])
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED)
+def create_run(request: RunCreate, session: SessionDep, response: Response) -> RunDetails:
+    """Inscrit le rapprochement dans la file et retourne son identifiant."""
+    try:
+        run = RunRepository(session).enqueue(request)
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    response.headers["Location"] = f"/run/{run.id}"
+    return RunDetails.model_validate(run)
 
 
 @router.post("/transform", status_code=status.HTTP_201_CREATED)
@@ -55,7 +82,13 @@ def delete_bronze(bronze_id: UUID, session: SessionDep) -> Response:
     if bronze is None:
         raise HTTPException(status_code=404, detail="Bronze introuvable.")
     session.delete(bronze)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=409, detail="Ce jeu Bronze est référencé par un run."
+        ) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -66,5 +99,34 @@ def delete_silver(silver_id: UUID, session: SessionDep) -> Response:
     if silver is None:
         raise HTTPException(status_code=404, detail="Silver introuvable.")
     session.delete(silver)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=409, detail="Ce jeu Silver est référencé par un run."
+        ) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{run_id}")
+def get_run(run_id: UUID, session: SessionDep) -> RunDetails:
+    """Consulte l'état et les références d'un run."""
+    try:
+        return RunDetails.model_validate(RunRepository(session).get(run_id))
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.get("/{run_id}/results")
+def get_run_results(run_id: UUID, session: SessionDep) -> RunResults:
+    """Retourne les résultats uniquement après publication complète."""
+    try:
+        run = RunRepository(session).get(run_id)
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    if run.status != "completed":
+        raise HTTPException(
+            status_code=409, detail={"code": "run_not_completed", "status": run.status}
+        )
+    return RunResults.model_validate(run.results)
