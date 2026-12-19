@@ -1,4 +1,11 @@
-"""Modèle de persistance des jeux de données Bronze."""
+"""Modèle de persistance des jeux de données Bronze.
+
+.. class::
+    - `Bronze`: Représente un jeu de données importé avant transformation.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -14,7 +21,12 @@ from models.contracts.input import Side
 from functions.normalize import Dataset
 
 class Bronze(Base):
-    """Jeu de données initial conservé en Bronze."""
+    """Jeu de données initial conservé en Bronze.
+
+    .. methods::
+        - `to_dict`: Sérialise le jeu Bronze sous forme de dictionnaire.
+        - `from_dataset`: Construit un jeu Bronze depuis des données importées.
+    """
     __tablename__ = "bronze"
     __table_args__ = (
         CheckConstraint(

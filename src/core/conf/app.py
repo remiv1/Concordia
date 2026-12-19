@@ -1,4 +1,12 @@
-"""Fabrique commune des applications FastAPI de Concordia."""
+"""Fabrique commune des applications FastAPI de Concordia.
+
+.. functions::
+    - `lifespan`: Définit le cycle de vie asynchrone de l'application.
+    - `create_app`: Construit une application FastAPI avec ses routeurs et sa sécurité.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Iterable

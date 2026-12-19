@@ -1,4 +1,15 @@
-"""Routes de création et de consultation des modèles."""
+"""Routes de création et de consultation des modèles.
+
+.. functions::
+    - `validate_model`: Valide un document de modèle sans le persister.
+    - `create_model`: Crée un modèle à partir d'un document validé.
+    - `update_model`: Met à jour un modèle ou crée une version successeur.
+    - `list_models`: Liste les versions enregistrées et leurs métadonnées.
+    - `get_model`: Récupère le document d'un modèle et ses versions disponibles.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -6,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from conf.api import SessionDep
-from functions.validate_model import validate_model as validate_document
+from functions.validate_model import ModelValidator
 from models.contracts.model import ModelDocument
 from repositories.model import (
     ModelAlreadyExistsError, ModelNotFoundError, ModelRepository, ModelUpdateError,
@@ -18,7 +29,7 @@ router = APIRouter(prefix="/model", tags=["model"])
 @router.post("/validate")
 def validate_model(document: dict[str, Any]) -> dict[str, bool]:
     """Valide le document sans consulter ni modifier les modèles enregistrés."""
-    errors = validate_document(document)
+    errors = ModelValidator().validate(document)
     if errors:
         raise HTTPException(status_code=422, detail=errors)
     return {"valid": True}

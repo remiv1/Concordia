@@ -1,4 +1,11 @@
-"""Module de transformation des dates."""
+"""Module de transformation des dates.
+
+.. class::
+    - `Datal`: Formate et transforme des valeurs de date.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from datetime import timedelta, datetime
@@ -6,9 +13,21 @@ from calendar import monthrange
 
 
 class Datal:
-    """Classe de transformation des dates."""
+    """Classe de transformation des dates.
+
+    .. methods::
+        - `formater`: Convertit une date vers le format demandé.
+        - `add`: Ajoute des jours, mois ou années à une date.
+        - `start_of_month`: Renvoie le premier jour du mois.
+        - `end_of_month`: Renvoie le dernier jour du mois.
+    """
 
     def __init__(self, value: str) -> None:
+        """Initialise la transformation avec la date à traiter.
+
+        :param value: Date source au format ISO ou dans un format pris en charge.
+        :type value: str
+        """
         self.value = value
 
     def formater(self, format_str: str) -> str:

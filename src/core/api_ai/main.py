@@ -1,4 +1,11 @@
-"""Module principal de l'API IA."""
+"""Module principal de l'API IA.
+
+.. functions::
+    - `get_app`: Construit l'application FastAPI du service IA.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from fastapi import FastAPI

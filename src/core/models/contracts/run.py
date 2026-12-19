@@ -1,11 +1,25 @@
-"""Contrats de préparation des données d'un run."""
+"""Contrats de préparation des données d'un run.
+
+.. class::
+    - `RunSource`: Source d'un côté, fournie directement ou référencée en Bronze.
+    - `TransformRequest`: Paramètres nécessaires à la préparation d'un run.
+    - `TransformSideResult`: Résultat d'un côté du run.
+    - `TransformResult`: Résultat des deux côtés d'un run.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     StrictBool,
     StrictFloat,
     StrictInt,
@@ -19,7 +33,11 @@ type JsonDataset = list[dict[str, JsonScalar]]
 
 
 class RunSource(BaseModel):
-    """Source d'un côté, fournie directement ou référencée en Bronze."""
+    """Source d'un côté, fournie directement ou référencée en Bronze.
+
+    .. methods::
+        - `validate_source`: Vérifie qu'une seule forme de source est fournie.
+    """
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
@@ -58,3 +76,63 @@ class TransformResult(BaseModel):
 
     left: TransformSideResult
     right: TransformSideResult
+
+
+type RunStatus = Literal["pending", "running", "completed", "failed"]
+
+
+class _RunReferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str = Field(min_length=1)
+    left_bronze_id: UUID
+    right_bronze_id: UUID
+
+
+class RunCreate(_RunReferences):
+    """Identifie le modèle et les sources Bronze ; la version est facultative."""
+
+    model_version: str | None = None
+
+
+class RunError(BaseModel):
+    """Décrit un échec consultable du run."""
+
+    code: str
+    message: str
+
+
+class RunDetails(_RunReferences):
+    """Expose l'état du run et ses références, sans recopier les jeux."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_version: str
+    status: RunStatus
+    created_at: datetime
+    left_silver_id: UUID | None
+    right_silver_id: UUID | None
+    error: RunError | None
+
+
+class RunDecision(BaseModel):
+    """Décrit le résultat et l'explication d'un candidat retenu."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    left: tuple[int, ...]
+    right: tuple[int, ...]
+    score: Decimal
+    status: Literal["match", "ambiguous"]
+    reason: Literal["threshold_reached", "below_match_threshold", "overlap"]
+    rule_results: dict[str, Literal["passed", "failed", "not_evaluable"]]
+    missing_fields: dict[str, tuple[str, ...]]
+
+
+class RunResults(BaseModel):
+    """Regroupe les décisions publiées et leurs compteurs."""
+
+    decisions: list[RunDecision]
+    matches: int
+    ambiguous: int

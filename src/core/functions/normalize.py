@@ -1,4 +1,17 @@
-"""Module pour la normalisation des inputs via l'API."""
+"""Module pour la normalisation des inputs via l'API.
+
+.. errorclass::
+    - `NonFlatDataError`: Les données ne respectent pas la structure tabulaire attendue.
+    - `NotSupportedFormatError`: Le format du fichier n'est pas pris en charge.
+    - `BadHeaderError`: Les en-têtes de colonnes ne sont pas valides.
+    - `WithoutActiveSheetError`: Le classeur ne contient pas de feuille active.
+
+.. functions::
+    - `convert_input`: Convertit un fichier importé en jeu de données normalisé.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import csv

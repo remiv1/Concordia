@@ -1,4 +1,12 @@
-"""Module de transformation générale."""
+"""Module de transformation générale.
+
+.. class::
+    - `RoundingType`: Modes d'arrondi acceptés par les conversions numériques.
+    - `General`: Transformations générales et conversions de type.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import ast
@@ -32,9 +40,21 @@ CAST_TYPES: dict[str, type[Any]] = {
 
 
 class General(Generic[T]):
-    """Classe de transformation générale."""
+    """Classe de transformation générale.
+
+    .. methods::
+        - `default`: Renvoie une valeur par défaut si la valeur source est absente.
+        - `null_if`: Remplace par ``None`` une valeur qui satisfait un test.
+        - `cast`: Convertit la valeur selon le type et les paramètres demandés.
+        - `validate_cast_parameters`: Vérifie la compatibilité des paramètres de conversion.
+    """
 
     def __init__(self, value: T | None) -> None:
+        """Initialise la transformation avec sa valeur d'entrée.
+
+        :param value: Valeur à transformer, éventuellement absente.
+        :type value: str | int | float | Decimal | bool | date | datetime | None
+        """
         self.value = value
         self._comparators_map: dict[
             type[ast.cmpop], Callable[[Any, Any], Any]
@@ -52,6 +72,16 @@ class General(Generic[T]):
         }
 
     def _evaluate_test(self, expression: str) -> bool:
+        """Évalue une expression de comparaison autorisée sur la valeur courante.
+
+        :param expression: Comparaison à analyser et à évaluer.
+        :type expression: str
+
+        :returns: Résultat de la comparaison.
+        :rtype: bool
+
+        :raises ValueError: Si l'expression n'est pas une comparaison autorisée.
+        """
         tree = ast.parse(expression, mode="eval")
         node = tree.body
 
@@ -73,6 +103,16 @@ class General(Generic[T]):
         return True
 
     def _resolve(self, node: ast.AST, value: Any) -> Any:
+        """Résout une référence à ``value`` ou une constante littérale.
+
+        :param node: Nœud de l'expression à résoudre.
+        :type node: ast.AST
+        :param value: Valeur associée à l'identifiant ``value``.
+        :type value: Any
+        :returns: Valeur résolue du nœud.
+        :rtype: Any
+        :raises ValueError: Si le nœud ne représente pas une valeur autorisée.
+        """
         if isinstance(node, ast.Name) and node.id == "value":
             return value
 
@@ -170,7 +210,24 @@ class General(Generic[T]):
         rounding: RoundingType | None = None,
         format_: str | None = None,
     ) -> Any:
-        """Convertit la valeur en appliquant les paramètres du type cible."""
+        """Convertit la valeur en appliquant les paramètres du type cible.
+
+        :param target_type: Type de destination.
+        :type target_type: type[Any]
+        :param precision: Nombre maximal de chiffres pour un décimal.
+        :type precision: int | None
+        :param scale: Nombre de chiffres après la virgule pour un décimal.
+        :type scale: int | None
+        :param rounding: Mode d'arrondi applicable aux conversions numériques.
+        :type rounding: RoundingType | None
+        :param format_: Format de lecture des dates.
+        :type format_: str | None
+
+        :returns: Valeur convertie vers le type cible.
+        :rtype: Any
+
+        :raises ValueError: Si la valeur ou les paramètres de conversion sont invalides.
+        """
         if self.value is None:
             raise ValueError("Impossible de caster une valeur None")
 
@@ -192,6 +249,27 @@ class General(Generic[T]):
         scale: int | None,
         format_: str | None,
     ) -> Any:
+        """Effectue la conversion vers le type cible après validation des options.
+
+        :param value: Valeur à convertir.
+        :type value: str | int | float | Decimal | bool | date | datetime
+        :param target_type: Type de destination.
+        :type target_type: type[Any]
+        :param rounding: Mode d'arrondi numérique.
+        :type rounding: RoundingType | None
+        :param precision: Précision demandée pour un décimal.
+        :type precision: int | None
+        :param scale: Nombre de décimales demandé.
+        :type scale: int | None
+        :param format_: Format de parsing temporel.
+        :type format_: str | None
+
+        :returns: Valeur convertie.
+        :rtype: Any
+
+        :raises TypeError: Si le type cible n'est pas pris en charge.
+        :raises ValueError: Si les paramètres ou la conversion sont invalides.
+        """
         supported_types = (str, bool, int, float, Decimal, date, datetime)
         if target_type not in supported_types:
             raise TypeError(f"Type cible non pris en charge : {target_type}")
@@ -228,15 +306,17 @@ class General(Generic[T]):
     ) -> None:
         """Vérifie la compatibilité des paramètres avec le type cible.
 
-        Args:
-            target_type: Type de destination.
-            rounding: Mode d'arrondi.
-            precision: Précision numérique.
-            scale: Nombre de décimales.
-            format_: Format de date.
-
-        Raises:
-            ValueError: Si les paramètres sont incompatibles avec le type cible.
+        :param target_type: Type de destination.
+        :type target_type: type[Any]
+        :param rounding: Mode d'arrondi demandé.
+        :type rounding: RoundingType | None
+        :param precision: Précision numérique.
+        :type precision: int | None
+        :param scale: Nombre de décimales.
+        :type scale: int | None
+        :param format_: Format de date.
+        :type format_: str | None
+        :raises ValueError: Si les paramètres sont incompatibles avec le type cible.
         """
         parameter_values = {
             "rounding": rounding,
@@ -280,6 +360,19 @@ class General(Generic[T]):
 
     @staticmethod
     def _cast_simple(value: T, target_type: type[Any]) -> Any:
+        """Effectue les conversions simples vers texte ou nombre flottant.
+
+        :param value: Valeur source.
+        :type value: str | int | float | Decimal | bool | date | datetime
+        :param target_type: Type cible pris en charge par cette conversion.
+        :type target_type: type[Any]
+
+        :returns: Valeur convertie.
+        :rtype: Any
+
+        :raises ValueError: Si la conversion échoue.
+        :raises TypeError: Si le type cible n'est pas pris en charge.
+        """
         try:
             if target_type is str:
                 return str(value)
@@ -295,6 +388,16 @@ class General(Generic[T]):
         raise TypeError(f"Type cible non pris en charge : {target_type}")
 
     def _cast_boolean(self, value: T) -> bool:
+        """Convertit une valeur textuelle acceptée en booléen.
+
+        :param value: Valeur à convertir.
+        :type value: str | int | float | Decimal | bool | date | datetime
+
+        :returns: Valeur booléenne correspondante.
+        :rtype: bool
+
+        :raises ValueError: Si la valeur ne représente pas un booléen accepté.
+        """
         if str(value).lower() in ("true", "1", "yes"):
             return True
         if str(value).lower() in ("false", "0", "no"):
@@ -303,6 +406,16 @@ class General(Generic[T]):
 
     @staticmethod
     def _rounding_mode(rounding: RoundingType | None) -> str:
+        """Associe un mode métier à la constante d'arrondi Decimal.
+
+        :param rounding: Mode demandé, ou ``None`` pour la troncature.
+        :type rounding: RoundingType | None
+
+        :returns: Constante de mode d'arrondi Decimal.
+        :rtype: str
+
+        :raises ValueError: Si le mode d'arrondi n'est pas pris en charge.
+        """
         rounding_modes = {
             RoundingType.TRUNCATE: ROUND_DOWN,
             RoundingType.CEILING: ROUND_CEILING,
@@ -316,6 +429,18 @@ class General(Generic[T]):
             raise ValueError("Mode d'arrondi non pris en charge") from exc
 
     def _cast_integer(self, value: T, rounding: RoundingType | None) -> int:
+        """Convertit une valeur en entier selon le mode d'arrondi indiqué.
+
+        :param value: Valeur numérique à convertir.
+        :type value: str | int | float | Decimal | bool | date | datetime
+        :param rounding: Mode d'arrondi appliqué, ou ``None`` pour la troncature.
+        :type rounding: RoundingType | None
+
+        :returns: Valeur entière convertie.
+        :rtype: int
+
+        :raises ValueError: Si la valeur ne peut pas être convertie en entier.
+        """
         try:
             numeric_value = (
                 Decimal(int(value))
@@ -337,6 +462,22 @@ class General(Generic[T]):
         scale: int | None,
         rounding: RoundingType | None,
     ) -> Decimal:
+        """Convertit une valeur en décimal selon la précision et l'échelle.
+
+        :param value: Valeur numérique à convertir.
+        :type value: str | int | float | Decimal | bool | date | datetime
+        :param precision: Nombre maximal de chiffres significatifs.
+        :type precision: int | None
+        :param scale: Nombre de chiffres après la virgule.
+        :type scale: int | None
+        :param rounding: Mode d'arrondi appliqué.
+        :type rounding: RoundingType | None
+
+        :returns: Valeur décimale convertie.
+        :rtype: Decimal
+
+        :raises ValueError: Si les paramètres ou la valeur dépassent les limites.
+        """
         if precision is None or scale is None:
             raise ValueError("precision et scale sont requis pour Decimal")
         if precision <= 0:
@@ -362,6 +503,20 @@ class General(Generic[T]):
         target_type: type[date] | type[datetime],
         format_: str | None,
     ) -> date | datetime:
+        """Convertit une chaîne au format demandé en date ou datetime.
+
+        :param value: Chaîne représentant la date.
+        :type value: str | int | float | Decimal | bool | date | datetime
+        :param target_type: Type temporel cible.
+        :type target_type: type[date] | type[datetime]
+        :param format_: Format de parsing requis.
+        :type format_: str | None
+
+        :returns: Date ou date-heure convertie.
+        :rtype: date | datetime
+
+        :raises ValueError: Si le format ou la chaîne n'est pas valide.
+        """
         if format_ is None:
             raise ValueError("format_ est requis pour une conversion de date")
         if not isinstance(value, str):

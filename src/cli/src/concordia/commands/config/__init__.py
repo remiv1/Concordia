@@ -1,4 +1,14 @@
-"""Gestion de la configuration pour la CLI Concordia."""
+"""Gestion de la configuration pour la CLI Concordia.
+
+.. cli::
+    - `concordia config` : Gère la configuration pour la CLI Concordia.
+
+.. functions::
+    - `elevate_config`: Vérifie les privilèges avant la configuration.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import typer

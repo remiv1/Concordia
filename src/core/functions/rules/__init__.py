@@ -1,4 +1,15 @@
-"""Module des règles de comparaison et table de correspondance des opérations."""
+"""Module des règles de comparaison et table de correspondance des opérations.
+
+.. class::
+    - `GeneralRules`: Règles de comparaison générales.
+    - `BoolealRules`: Règles de comparaison booléennes.
+    - `DatalRules`: Règles de comparaison de dates.
+    - `StringalRules`: Règles de comparaison de chaînes.
+    - `NumericalRules`: Règles de comparaison numériques.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from .general import General as GeneralRules

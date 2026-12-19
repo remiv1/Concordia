@@ -1,4 +1,13 @@
-"""Gestion du stockage pour la CLI Concordia."""
+"""Gestion du stockage pour la CLI Concordia.
+
+.. functions::
+    - `load_config`: Charge la configuration enregistrée ou ses valeurs par défaut.
+    - `save_config`: Enregistre la configuration fournie.
+    - `reset_config`: Restaure les valeurs par défaut de la configuration.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from pathlib import Path

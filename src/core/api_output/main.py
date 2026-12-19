@@ -1,4 +1,11 @@
-"""Module principal de l'API de sortie."""
+"""Module principal de l'API de sortie.
+
+.. functions::
+    - `get_app`: Construit l'application FastAPI du service Output.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from fastapi import FastAPI

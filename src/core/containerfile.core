@@ -47,6 +47,7 @@ COPY ./models /opt/concordia/models
 COPY ./repositories /opt/concordia/repositories
 COPY ./security /opt/concordia/security
 COPY ./supervisor /opt/concordia/supervisor
+COPY ./workers /opt/concordia/workers
 
 RUN chown -R concordia:concordia /data /etc/concordia /opt/concordia /var/log
 

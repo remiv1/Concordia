@@ -1,4 +1,15 @@
-"""Gestion des sous-commandes de configuration pour la CLI Concordia."""
+"""Gestion des sous-commandes de configuration pour la CLI Concordia.
+
+.. cli::
+    - `concordia config cli address`: Configure les adresses des services.
+    - `concordia config cli erase`: Réinitialise la configuration.
+    - `concordia config cli ports`: Configure les ports des services.
+    - `concordia config cli show`: Affiche la configuration sans révéler les jetons.
+    - `concordia config cli token`: Gère les jetons d'accès.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 import typer
 

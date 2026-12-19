@@ -1,4 +1,14 @@
-"""Exécution des transformations déclarées sur un jeu de données."""
+"""Exécution des transformations déclarées sur un jeu de données.
+
+.. errorclass::
+    - `TransformationError`: Une transformation ou une valeur ne peut pas être traitée.
+
+.. class::
+    - `DatasetTransformer`: Applique les transformations d'un modèle à un jeu de données.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import math
@@ -18,9 +28,23 @@ class TransformationError(ValueError):
 
 
 class DatasetTransformer:
-    """Applique les transformations d'un modèle à un jeu de données."""
+    """Applique les transformations d'un modèle à un jeu de données.
+
+    .. methods::
+        - `transform`: Applique les transformations et renvoie le jeu sérialisable.
+        - `audit`: Fournit l'audit des transformations appliquées.
+    """
 
     def __init__(self, dataset: Dataset, document: ModelDocument, side: str) -> None:
+        """Prépare le transformateur pour un jeu et un côté du modèle.
+
+        :param dataset: Jeu de données normalisé à transformer.
+        :type dataset: Dataset
+        :param document: Modèle contenant les transformations déclarées.
+        :type document: ModelDocument
+        :param side: Côté source dont les transformations doivent être appliquées.
+        :type side: str
+        """
         self.dataset = dataset
         self.document = document
         self.side = side
@@ -28,6 +52,18 @@ class DatasetTransformer:
     def _parameters(
         self, operation: Operation, values: dict[str, Any] | None = None
     ) -> dict[str, Any]:
+        """Résout les références et types des paramètres d'une opération.
+
+        :param operation: Opération dont les paramètres sont préparés.
+        :type operation: Operation
+        :param values: Valeurs courantes des champs de la transformation n-aire.
+        :type values: dict[str, Any] | None
+
+        :returns: Paramètres prêts à être transmis à la méthode de transformation.
+        :rtype: dict[str, Any]
+
+        :raises TransformationError: Si le type cible d'un cast est inconnu.
+        """
         parameters = dict(operation.parameters)
         if values is not None:
             parameters = {
@@ -45,6 +81,20 @@ class DatasetTransformer:
         return parameters
 
     def _apply(self, operation: Operation, value: Any, parameters: dict[str, Any]) -> Any:
+        """Applique une opération à une valeur unique.
+
+        :param operation: Opération à exécuter.
+        :type operation: Operation
+        :param value: Valeur d'entrée de l'opération.
+        :type value: Any
+        :param parameters: Paramètres de l'opération déjà résolus.
+        :type parameters: dict[str, Any]
+
+        :returns: Résultat de l'opération.
+        :rtype: Any
+
+        :raises TransformationError: Si l'opération n'est pas enregistrée.
+        """
         try:
             cls, method_name = get_class_and_method(operation.operation)
         except KeyError as error:
@@ -55,6 +105,17 @@ class DatasetTransformer:
     def _apply_many(
         self, operation: Operation, names: object, values: dict[str, Any]
     ) -> None:
+        """Applique une opération à chaque champ référencé d'une transformation n-aire.
+
+        :param operation: Opération à exécuter sur chaque champ.
+        :type operation: Operation
+        :param names: Noms des champs à transformer.
+        :type names: object
+        :param values: Valeurs courantes indexées par nom de champ.
+        :type values: dict[str, Any]
+
+        :raises TransformationError: Si les noms ne référencent pas les champs disponibles.
+        """
         if not isinstance(names, list) or not names or not all(
             isinstance(name, str) and name in values for name in cast(list[object], names)
         ):
@@ -63,6 +124,18 @@ class DatasetTransformer:
             values[name] = self._apply(operation, values[name], self._parameters(operation, values))
 
     def _transform_multiple(self, row: dict[str, Any], transformation: Transformation) -> Any:
+        """Exécute la pipeline d'une transformation n-aire sur une ligne.
+
+        :param row: Ligne contenant les champs d'entrée.
+        :type row: dict[str, Any]
+        :param transformation: Transformation n-aire à appliquer.
+        :type transformation: Transformation
+
+        :returns: Valeur finale produite par la pipeline.
+        :rtype: Any
+
+        :raises TransformationError: Si les champs référencés ou la sortie sont invalides.
+        """
         values = {name: row[name] for name in transformation.inputs or []}
         output: Any = None
         has_output = False
@@ -91,6 +164,18 @@ class DatasetTransformer:
     def _transform_row(
         self, row: dict[str, Any], transformation: Transformation
     ) -> dict[str, Any]:
+        """Applique une transformation à une ligne et renvoie la ligne modifiée.
+
+        :param row: Ligne d'entrée.
+        :type row: dict[str, Any]
+        :param transformation: Transformation à appliquer.
+        :type transformation: Transformation
+
+        :returns: Copie de la ligne avec sa valeur de sortie mise à jour.
+        :rtype: dict[str, Any]
+
+        :raises TransformationError: Si les entrées ou la sortie sont invalides.
+        """
         result = dict(row)
         if transformation.input is not None:
             value: Any = result[transformation.input]
@@ -106,6 +191,16 @@ class DatasetTransformer:
         return result
 
     def _json_value(self, value: Any) -> str | int | float | bool | None:
+        """Convertit une valeur transformée en scalaire sérialisable en JSON.
+
+        :param value: Valeur à convertir.
+        :type value: Any
+
+        :returns: Scalaire compatible avec le format JSON.
+        :rtype: str | int | float | bool | None
+
+        :raises TransformationError: Si le type ou la valeur numérique n'est pas pris en charge.
+        """
         if isinstance(value, Decimal):
             if not value.is_finite():
                 raise TransformationError("Un décimal non fini ne peut pas être enregistré.")

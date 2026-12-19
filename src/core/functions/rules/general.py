@@ -1,4 +1,11 @@
-"""Fonctions générales pour les règles de données."""
+"""Fonctions générales pour les règles de données.
+
+.. class::
+    - `General`: Compare des valeurs générales de types compatibles.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from decimal import Decimal
@@ -7,7 +14,13 @@ from typing import overload
 Numerical = int | float | Decimal
 
 class General:
-    """Classe contenant des fonctions générales pour les règles de données."""
+    """Classe contenant des fonctions générales pour les règles de données.
+
+    .. methods::
+        - `equal`: Vérifie l'égalité des valeurs.
+        - `not_equal`: Vérifie la différence entre les valeurs.
+        - `contains`: Vérifie si une valeur contient ou couvre l'autre.
+    """
 
     @overload
     def __init__(self, right: str, left: str) -> None: ...
@@ -16,6 +29,13 @@ class General:
     @overload
     def __init__(self, right: Numerical, left: Numerical) -> None: ...
     def __init__(self, right: str | Numerical | bool, left: str | Numerical | bool):
+        """Initialise la règle générale avec deux valeurs comparables.
+
+        :param right: Valeur du côté droit.
+        :type right: str | Numerical | bool
+        :param left: Valeur du côté gauche.
+        :type left: str | Numerical | bool
+        """
         self.right = right
         self.left = left
 

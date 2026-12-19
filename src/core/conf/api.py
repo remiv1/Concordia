@@ -3,7 +3,11 @@
 Ce module fournit des constantes et des fonctions pour gérer la configuration
 de l'API, notamment les variables d'environnement requises.
 
-.. module_author:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. functions::
+    - `get_min_len_token`: Lit et convertit la longueur minimale du jeton.
+    - `build_health_response`: Construit la réponse de santé du service.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
 .. version:: 1.0.0
 """
 from __future__ import annotations

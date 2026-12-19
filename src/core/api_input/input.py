@@ -1,4 +1,11 @@
-"""Module pour la gestion des inputs via l'API."""
+"""Module pour la gestion des inputs via l'API.
+
+.. functions::
+    - `submit_input`: Enregistre les données soumises et renvoie leur identifiant.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 from fastapi import APIRouter

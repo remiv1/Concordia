@@ -1,4 +1,14 @@
-"""Gestion des adresses de configuration pour la CLI Concordia."""
+"""Gestion des adresses de configuration pour la CLI Concordia.
+
+.. cli::
+    - `concordia config cli address` : Gère les adresses de configuration.
+
+.. functions::
+    - `set_addresses`: Définit une ou plusieurs adresses de service.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import typer

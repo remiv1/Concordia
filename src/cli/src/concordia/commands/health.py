@@ -1,7 +1,14 @@
 """Commandes de santé pour la CLI Concordia.
 
-.. module_author:: Rémi Verschuur <rverschuur@audit-io.fr>
-.. version:: 0.1.0
+.. cli::
+    - `concordia health`: Affiche l'état des services Concordia.
+
+.. functions::
+    - `check_health`: Vérifie la disponibilité d'un service.
+    - `health`: Affiche l'état des services sélectionnés.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
 """
 from __future__ import annotations
 

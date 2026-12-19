@@ -1,10 +1,31 @@
-"""Module de transformation des booléens."""
+"""Module de transformation des booléens.
+
+.. class::
+    - `Booleal`: Applique des opérations logiques à des valeurs booléennes.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 class Booleal:
-    """Classe de transformation des booléens."""
+    """Classe de transformation des booléens.
+
+    .. methods::
+        - `not_`: Inverse la valeur booléenne.
+        - `and_`: Applique une conjonction logique.
+        - `or_`: Applique une disjonction logique.
+        - `xor_`: Applique un OU exclusif logique.
+    """
 
     def __init__(self, value: int | str | bool) -> None:
+        """Initialise la transformation après validation de la valeur booléenne.
+
+        :param value: Valeur booléenne ou représentation textuelle à convertir.
+        :type value: int | str | bool
+
+        :raises ValueError: Si la valeur ne représente pas un booléen accepté.
+        """
         if isinstance(value, str):
             if value.lower() not in ("true", "1", "yes", "false", "0", "no"):
                 raise ValueError(f"Valeur booléenne non valide : {value}")

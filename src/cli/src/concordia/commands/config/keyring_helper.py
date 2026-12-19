@@ -1,4 +1,11 @@
-"""Accès interne au trousseau de l'utilisateur pour la CLI Concordia."""
+"""Accès interne au trousseau de l'utilisateur pour la CLI Concordia.
+
+.. functions::
+    - `main`: Traite une requête JSON lue sur l'entrée standard.
+
+.. moduleauthor:: Rémi Verschuur <rverschuur@audit-io.fr>
+.. version:: 1.0.0
+"""
 from __future__ import annotations
 
 import json
@@ -13,11 +20,12 @@ DEFAULT_KEYRING_SERVICE = "concordia-cli"
 
 
 def _keyring_service() -> str:
+    """Renvoie le nom du service utilisé dans le trousseau."""
     return os.environ.get(KEYRING_SERVICE_ENV, DEFAULT_KEYRING_SERVICE)
 
 
 def main() -> None:
-    """Traite une requête JSON lue sur l'entrée stadnard."""
+    """Traite une requête JSON lue sur l'entrée standard."""
     request: dict[str, object] = json.load(sys.stdin)
     action = request.get("action")
     token_id = request.get("token_id")
