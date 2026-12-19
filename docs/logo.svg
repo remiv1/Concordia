@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="133.4669mm"
+   height="73.520744mm"
+   viewBox="0 0 133.46691 73.520745"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   sodipodi:docname="logo.svg"
+   inkscape:export-filename="logo.png"
+   inkscape:export-xdpi="200"
+   inkscape:export-ydpi="200"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="1.0078851"
+     inkscape:cx="97.233307"
+     inkscape:cy="94.256777"
+     inkscape:window-width="1920"
+     inkscape:window-height="1011"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1" />
+  <defs
+     id="defs1">
+    <marker
+       style="overflow:visible"
+       id="Diamond"
+       refX="2"
+       refY="0"
+       orient="auto"
+       inkscape:stockid="Diamond"
+       markerWidth="0.5"
+       markerHeight="0.5"
+       viewBox="0 0 1 1"
+       inkscape:isstock="true"
+       inkscape:collect="always"
+       preserveAspectRatio="xMidYMid">
+      <path
+         transform="scale(0.45)"
+         style="fill:context-stroke;fill-rule:evenodd;stroke:none"
+         d="M 0,-7.0710768 -7.0710894,0 0,7.0710589 7.0710462,0 Z"
+         id="path19" />
+    </marker>
+    <marker
+       orient="auto-start-reverse"
+       refY="0"
+       refX="0"
+       id="ThreeDots"
+       inkscape:stockid="Ellipsis"
+       style="overflow:visible"
+       markerWidth="1"
+       markerHeight="1"
+       viewBox="0 0 1 1"
+       inkscape:isstock="true"
+       inkscape:collect="always"
+       preserveAspectRatio="xMidYMid">
+      <g
+         transform="scale(0.5)"
+         id="g33">
+        <circle
+           cx="4"
+           cy="0"
+           r="1"
+           style="fill:context-stroke;stroke:context-stroke"
+           id="circle31" />
+        <circle
+           cx="8"
+           cy="0"
+           r="1"
+           style="fill:context-stroke;stroke:context-stroke"
+           id="circle32" />
+        <circle
+           cx="12"
+           cy="0"
+           r="1"
+           style="fill:context-stroke;stroke:context-stroke"
+           id="circle33" />
+      </g>
+    </marker>
+  </defs>
+  <g
+     inkscape:label="Calque 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(-17.229426,-41.796223)">
+    <path
+       style="opacity:1;fill:none;stroke:#00b4c6;stroke-width:3.735;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:0;stroke-dasharray:none;stroke-dashoffset:0.56693;stroke-opacity:1;marker-start:url(#Diamond)"
+       d="m 28.771873,47.334373 c 0,0 25.801876,-2.598748 41.765627,4.455001 15.963749,7.05375 24.316874,14.85 41.20875,21.161251 14.52742,5.427829 32.67,5.568749 32.67,5.568749"
+       id="path9"
+       sodipodi:nodetypes="cssc" />
+    <path
+       style="fill:none;stroke:#1b2a41;stroke-width:3.735;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:0;stroke-dasharray:none;stroke-dashoffset:0.56693;stroke-opacity:1;marker-start:url(#Diamond)"
+       d="m 28.774583,109.77883 c 0,0 25.801876,2.59875 41.765627,-4.455 15.963749,-7.05375 24.31687,-14.85 41.20876,-21.161251 14.52742,-5.427829 32.67,-5.568749 32.67,-5.568749"
+       id="path9-6"
+       sodipodi:nodetypes="cssc" />
+    <circle
+       style="opacity:1;fill:#00b4c6;fill-opacity:1;stroke:#1b2a41;stroke-width:1.247;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:0;stroke-dasharray:none;stroke-dashoffset:0.56693;stroke-opacity:1"
+       id="path10"
+       cx="142.95445"
+       cy="78.960236"
+       r="4.9886718" />
+    <path
+       style="opacity:0.478187;fill:none;fill-opacity:1;stroke:#5d5d5d;stroke-width:4.147;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:0;stroke-dasharray:none;stroke-dashoffset:0.56693;stroke-opacity:1;marker-start:url(#Diamond);marker-end:url(#ThreeDots)"
+       d="m 27.658126,78.33375 c 0,0 12.537882,3.110585 32.214132,-1.90129 19.67625,-5.011875 22.692954,-8.1663 36.552666,-15.7704 14.958736,-8.207075 25.722726,-9.058309 25.722726,-9.058309"
+       id="path11"
+       sodipodi:nodetypes="cssc" />
+    <g
+       id="g12"
+       transform="translate(0,-62.4417)">
+      <path
+         style="fill:none;stroke:none;stroke-width:3.735;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:0;stroke-dasharray:none;stroke-dashoffset:0.56693;stroke-opacity:1"
+         d="m 35.051936,165.11403 c 0,0 25.801876,2.59875 41.765627,-4.455 15.963753,-7.05375 24.316877,-14.85 41.208767,-21.16125 14.52742,-5.42783 32.67,-5.56875 32.67,-5.56875"
+         id="path9-6-7"
+         sodipodi:nodetypes="cssc" />
+      <text
+         xml:space="preserve"
+         style="font-size:16.9333px;font-family:Bravura;-inkscape-font-specification:Bravura;text-align:center;letter-spacing:0px;word-spacing:0px;writing-mode:lr-tb;direction:ltr;text-anchor:middle;opacity:1;fill:none;fill-opacity:1;stroke:#5d5d5d;stroke-width:0.647;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:0;stroke-dasharray:none;stroke-dashoffset:0.56693;stroke-opacity:1"
+         id="text12"><textPath
+           xlink:href="#path9-6-7"
+           startOffset="50%"
+           id="textPath12"
+           style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:16.9333px;font-family:Montserrat;-inkscape-font-specification:Montserrat;letter-spacing:0px;word-spacing:0px;opacity:1;fill:#1b2a41;fill-opacity:1;stroke:#1b2a41;stroke-width:0.647;stroke-dasharray:none;stroke-opacity:1">Concordia</textPath></text>
+    </g>
+  </g>
+</svg>
