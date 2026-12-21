@@ -32,30 +32,28 @@ def test_contains(left: str | int | float | Decimal | bool,
 
 
 @pytest.mark.parametrize(
-    "left, right, expected",
+    "rule, expected",
     [
-        pytest.param("same", "same", True, id="equal_strings"),
-        pytest.param("left", "right", False, id="different_strings"),
-        pytest.param(Decimal("1.0"), Decimal("1.0"), True, id="equal_decimals"),
-        pytest.param(1, 1.0, True, id="equal_numeric_types"),
+        pytest.param(General("same", "same"), True, id="equal_strings"),
+        pytest.param(General("right", "left"), False, id="different_strings"),
+        pytest.param(General(Decimal("1.0"), Decimal("1.0")), True, id="equal_decimals"),
+        pytest.param(General(1.0, 1), True, id="equal_numeric_types"),
     ],
 )
-def test_equal(left: str | int | float | Decimal, right: str | int | float | Decimal,
-               expected: bool) -> None:
+def test_equal(rule: General, expected: bool) -> None:
     """Vérifie l'égalité stricte entre les valeurs."""
-    assert General(right, left).equal() is expected
+    assert rule.equal() is expected
 
 
 @pytest.mark.parametrize(
-    "left, right, expected",
+    "rule, expected",
     [
-        pytest.param("same", "same", False, id="not_equal_same_strings"),
-        pytest.param("left", "right", True, id="not_equal_different_strings"),
-        pytest.param(Decimal("1.0"), Decimal("1.00"), False, id="not_equal_decimals"),
-        pytest.param(1, 1.0, False, id="not_equal_numeric_types"),
+        pytest.param(General("same", "same"), False, id="not_equal_same_strings"),
+        pytest.param(General("right", "left"), True, id="not_equal_different_strings"),
+        pytest.param(General(Decimal("1.00"), Decimal("1.0")), False, id="not_equal_decimals"),
+        pytest.param(General(1.0, 1), False, id="not_equal_numeric_types"),
     ],
 )
-def test_not_equal(left: str | int | float | Decimal, right: str | int | float | Decimal,
-                   expected: bool) -> None:
+def test_not_equal(rule: General, expected: bool) -> None:
     """Vérifie l'inégalité stricte entre les valeurs."""
-    assert General(right, left).not_equal() is expected
+    assert rule.not_equal() is expected

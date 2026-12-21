@@ -1,4 +1,5 @@
 """Tests des branches de sécurité et des points d'entrée API."""
+from collections.abc import Callable
 import runpy
 import warnings
 
@@ -11,7 +12,7 @@ from starlette.requests import Request
 from conf.api import BEARER_TOKEN_CONF_ENV_VAR, BEARER_TOKEN_ENV_VAR
 from conf.app import create_app
 from models.contracts.input import Input as ContractInput
-from models.contracts.input import InputMetadata, InputRun, Side
+from models.contracts.input import InputRun, Side
 from security.main import verify_bearer_token, verify_conf_bearer_token
 
 STANDARD_TOKEN = "standard-token-value"
@@ -57,17 +58,6 @@ def test_each_api_only_accepts_its_own_token(  # pylint: disable=R0913,R0917
     assert response.status_code == expected_status
 
 
-def _build_input(side: Side) -> ContractInput:
-    return ContractInput(
-        metadata=InputMetadata(
-            side=side,
-            format_file="json",
-            source_sha256="a" * 64,
-        ),
-        data=b"[]",
-    )
-
-
 @pytest.mark.parametrize(
     ("use_conf_token", "environment_variable"),
     [
@@ -107,11 +97,13 @@ def test_verify_bearer_token_rejects_unconfigured_token(
     assert error.value.detail == "Le jeton d'API n'est pas configuré"
 
 
-def test_input_run_accepts_matching_sides() -> None:
+def test_input_run_accepts_matching_sides(
+    make_input: Callable[[Side, bytes], ContractInput],
+) -> None:
     """Vérifie qu'un input gauche/droit correctement orienté est accepté."""
     input_run = InputRun(
-        left=_build_input(Side.LEFT),
-        right=_build_input(Side.RIGHT),
+        left=make_input(Side.LEFT, b"[]"),
+        right=make_input(Side.RIGHT, b"[]"),
     )
 
     assert input_run.left.metadata.side is Side.LEFT
@@ -137,12 +129,13 @@ def test_input_run_rejects_mismatched_sides(
     left_side: Side,
     right_side: Side,
     expected_message: str,
+    make_input: Callable[[Side, bytes], ContractInput],
 ) -> None:
     """Vérifie que chaque côté doit respecter sa position dans le run."""
     with pytest.raises(ValidationError) as error:
         InputRun(
-            left=_build_input(left_side),
-            right=_build_input(right_side),
+            left=make_input(left_side, b"[]"),
+            right=make_input(right_side, b"[]"),
         )
 
     assert expected_message in str(error.value)

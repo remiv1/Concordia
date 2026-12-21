@@ -20,6 +20,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     StrictBool,
     StrictFloat,
     StrictInt,
@@ -81,6 +82,12 @@ class TransformResult(BaseModel):
 
 
 type RunStatus = Literal["pending", "running", "completed", "failed"]
+type RuleResult = Literal["passed", "failed", "not_evaluable"]
+type DecisionStatus = Literal["match", "ambiguous", "below_threshold"]
+type DecisionReason = Literal[
+    "threshold_reached", "below_match_threshold", "overlap", "equal_score",
+    "below_ambiguous_threshold",
+]
 
 
 class _RunReferences(BaseModel):
@@ -125,9 +132,9 @@ class AuditOperation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     operation: str
-    parameters: dict[str, Any]
-    before: JsonScalar | Decimal | dict[str, JsonScalar | Decimal]
-    after: JsonScalar | Decimal | dict[str, JsonScalar | Decimal]
+    parameters: dict[str, JsonValue]
+    before: JsonScalar | dict[str, JsonScalar]
+    after: JsonScalar | dict[str, JsonScalar]
 
 
 class TransformationAudit(BaseModel):
@@ -188,7 +195,7 @@ class RunPage(BaseModel):
 class RuleEvaluation(BaseModel):
     """Conserve les valeurs et paramètres utilisés pour évaluer une règle."""
 
-    result: Literal["passed", "failed", "not_evaluable"]
+    result: RuleResult
     operation: str
     mapping: str
     left_field: str
@@ -219,21 +226,23 @@ class RunOperation(BaseModel):
     data: dict[str, JsonScalar]
 
 
-class RunDecision(BaseModel):
-    """Décrit le résultat et l'explication d'un candidat retenu."""
-
-    model_config = ConfigDict(from_attributes=True)
+class DecisionOutcome(BaseModel):
+    """Résultat commun d'un candidat, avec des numéros de ligne à partir de 1."""
 
     left: tuple[int, ...]
     right: tuple[int, ...]
     score: Decimal
-    status: Literal["match", "ambiguous", "below_threshold"]
-    reason: Literal[
-        "threshold_reached", "below_match_threshold", "overlap", "equal_score",
-        "below_ambiguous_threshold",
-    ]
-    rule_results: dict[str, Literal["passed", "failed", "not_evaluable"]]
+    status: DecisionStatus
+    reason: DecisionReason
+    rule_results: dict[str, RuleResult]
     missing_fields: dict[str, tuple[str, ...]]
+
+
+class RunDecision(DecisionOutcome):
+    """Décrit le résultat et l'explication d'un candidat retenu."""
+
+    model_config = ConfigDict(from_attributes=True)
+
     thresholds: Thresholds | None = None
     rule_details: dict[str, RuleEvaluation] | None = None
     score_details: list[ScoreStep] | None = None

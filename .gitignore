@@ -39,6 +39,8 @@ env.bak/
 venv.bak/
 
 # Project-specific files
+/src/ui/node_modules/
+/src/ui/api_ui/static/dist/
 generated/**/*.csv
 !generated/reconciliation/.gitkeep
 !generated/model.yml

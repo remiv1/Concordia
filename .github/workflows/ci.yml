@@ -23,7 +23,7 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
       - name: Lancer les tests Core
-        run: .venv/bin/python -m pytest -v -m 'not integration' tests/core
+        run: .venv/bin/python -m pytest -v -m 'not integration' tests/core tests/ui
 
   cli-unit:
     name: Tests unitaires CLI
@@ -92,6 +92,8 @@ jobs:
           .venv/bin/python -m build ./src/cli
       - name: Construire l'image Core
         run: docker build -f src/core/containerfile.core -t concordia-ci:build src/core
+      - name: Construire l'image UI
+        run: docker build -f src/ui/containerfile.ui -t concordia-ui:build src/ui
       - name: Exporter l'image Core
         run: docker save -o "${RUNNER_TEMP}/concordia-core.tar" concordia-ci:build
       - name: Partager l'image Core

@@ -7,13 +7,12 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import Table, create_engine, event, select, text
+from sqlalchemy import Engine, Table, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from api_core.main import get_app
-from conf.database import enable_foreign_keys, get_session
+from conf.database import get_session
 from models.contracts.model import ModelDocument
 from models.database.model import Model, ModelVersion
 from repositories import model as model_repository
@@ -243,19 +242,12 @@ def test_validate_detects_invalid_operation_values(
 
 
 @pytest.fixture(name="model_session")
-def model_session_fixture() -> Iterator[Session]:
+def model_session_fixture(sqlite_engine: Engine) -> Iterator[Session]:
     """Fournit une base isolée pour les modèles."""
-    engine = create_engine(
-        "sqlite+pysqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    event.listen(engine, "connect", enable_foreign_keys)
-    cast(Table, Model.__table__).create(engine)
-    cast(Table, ModelVersion.__table__).create(engine)
-    with sessionmaker(bind=engine, expire_on_commit=False)() as session:
+    cast(Table, Model.__table__).create(sqlite_engine)
+    cast(Table, ModelVersion.__table__).create(sqlite_engine)
+    with sessionmaker(bind=sqlite_engine, expire_on_commit=False)() as session:
         yield session
-    engine.dispose()
 
 
 def test_model_routes_create_validate_and_dry_run(

@@ -8,13 +8,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, create_engine, event, select
+from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapper, Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from api_core.main import get_app
-from conf.database import Base, enable_foreign_keys, get_session
+from conf.database import Base, get_session
 from functions.normalize import Dataset
 from functions.transformation.dataset import DatasetTransformer, TransformationError
 from models.contracts.model import ModelDocument
@@ -96,17 +95,12 @@ def document_fixture() -> ModelDocument:
 def run_client_fixture(
     document: ModelDocument, #pylint: disable=W0621
     monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
 ) -> Iterator[tuple[TestClient, Session]]:
     """Fournit une API et une base SQLite isolées avec clés étrangères actives."""
-    engine = create_engine(
-        "sqlite+pysqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    event.listen(engine, "connect", enable_foreign_keys)
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(sqlite_engine)
     monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "run-test-token")
-    with sessionmaker(bind=engine, expire_on_commit=False)() as session:
+    with sessionmaker(bind=sqlite_engine, expire_on_commit=False)() as session:
         ModelRepository(session).create(document)
         app = get_app()
 
@@ -117,7 +111,6 @@ def run_client_fixture(
         with TestClient(app, headers={"Authorization": "Bearer run-test-token"}) as client:
             yield client, session
         app.dependency_overrides.clear()
-    engine.dispose()
 
 
 @pytest.fixture(name="request_data")
@@ -197,6 +190,49 @@ def test_audit_bronze_compare_avec_silver_et_rejette_un_bronze_absent(
     assert audit["audits"][0]["matches_silver"] is True
     assert audit["audits"][0]["rows"][0]["output"]["normalise"] == "elodie"
     assert client.get(f"/run/bronze/{uuid4()}/audit").status_code == 404
+
+
+def test_audit_n_aire_serialise_les_decimaux_et_verifie_le_silver(
+    run_client: tuple[TestClient, Session],
+    request_data: dict[str, Any],
+) -> None:
+    """Le contrat OpenAPI couvre aussi les traces n-aires et les valeurs décimales."""
+    client, _ = run_client
+    prepared = client.post("/run/transform", json=request_data)
+    assert prepared.status_code == 201
+    right = prepared.json()["right"]
+    response = client.get(f"/run/bronze/{right['bronze_id']}/audit")
+    assert response.status_code == 200
+    trace = response.json()["audits"][0]
+    assert trace["matches_silver"] is True
+    assert [row["output"] for row in trace["rows"]] == right["data"]
+    assert trace["rows"][0]["transformations"][0]["operations"][1]["after"]["montant"] == "8.15"
+
+    schema = client.get("/openapi.json").json()["paths"]["/run/bronze/{bronze_id}/audit"]
+    assert schema["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/BronzeAudit"
+    }
+
+
+def test_audit_signale_une_transformation_impossible(
+    run_client: tuple[TestClient, Session],
+    request_data: dict[str, Any],
+) -> None:
+    """Un Bronze devenu incompatible renvoie un diagnostic, pas une trace vide."""
+    client, session = run_client
+    prepared = client.post("/run/transform", json=request_data)
+    assert prepared.status_code == 201
+    bronze_id = UUID(prepared.json()["right"]["bronze_id"])
+    bronze = session.get(Bronze, bronze_id)
+    assert bronze is not None
+    bronze.data = [{"credit": "invalide", "debit": "2.10"}]
+    session.commit()
+
+    response = client.get(f"/run/bronze/{bronze_id}/audit")
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "transformation_failed"
+    assert "ligne 1" in detail["message"]
 
 
 @pytest.mark.parametrize(

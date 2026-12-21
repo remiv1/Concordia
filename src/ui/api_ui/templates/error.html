@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="alert" role="alert" tabindex="-1"><h1>L’opération n’a pas abouti</h1>
+  <ul>{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul></section>
+<a class="back" href="{{ url_for('runs.runs') }}">← Revenir aux exécutions</a>
+{% endblock %}

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -89,6 +91,10 @@ def test_run_publie_le_resultat_du_modele_fige(
     with factory() as session:
         updated = deepcopy(SCENARIOS["model"])
         updated["grouping"]["decision_policy"]["thresholds"]["match"] = 90
+        updated["transformations"] = [{
+            "source": "left", "input": "unites", "output": "unites_preparees",
+            "pipeline": [{"operation": "cast", "parameters": {"target_type": "string"}}],
+        }]
         ModelRepository(session).update(ModelDocument.model_validate(updated))
     _process(factory, location)
 
@@ -103,6 +109,11 @@ def test_run_publie_le_resultat_du_modele_fige(
     assert (data["matches"], data["ambiguous"]) == (1, 0)
     assert data["unmatched_left"] == []
     assert data["unmatched_right"] == []
+    audit = client.get(f"/run/bronze/{payload['left_bronze_id']}/audit")
+    assert audit.status_code == 200
+    replay = audit.json()["audits"][0]
+    assert replay["matches_silver"] is True
+    assert replay["rows"][0]["transformations"] == []
     decision = data["decisions"][0]
     assert (decision["left"], decision["right"], decision["score"], decision["status"]) == (
         [1], [1, 2], "85", "match"
@@ -244,6 +255,63 @@ def test_liste_annule_et_relance_les_runs_selon_leur_etat(
     assert retried.json()["status"] == "pending"
     assert retried.json()["error"] is None
     assert client.post(f"/run/{retried.json()['id']}/retry").status_code == 409
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=501", "offset=-1", "status=unknown"])
+def test_pagination_refuse_les_filtres_invalides(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+    query: str,
+) -> None:
+    """Un filtre invalide n'est pas interprété comme une liste vide."""
+    client, _, _ = queue_api
+    assert client.get(f"/run?{query}").status_code == 422
+
+
+def test_annulation_et_worker_ne_peuvent_pas_prendre_le_meme_run(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Le worker et l'annulation ne réussissent jamais tous les deux."""
+    client, factory, payload = queue_api
+    location = _enqueue(client, payload)
+    barrier = Barrier(2, timeout=5)
+
+    def claim() -> UUID | None:
+        with factory() as session:
+            barrier.wait()
+            return RunRepository(session).claim_next()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(claim)
+        barrier.wait()
+        cancelled = client.post(f"{location}/cancel")
+        claimed = future.result(timeout=5)
+
+    if claimed is None:
+        assert cancelled.status_code == 200
+        assert client.get(location).json()["error"]["code"] == "cancelled"
+    else:
+        assert cancelled.status_code == 409
+        assert client.get(location).json()["status"] == "running"
+        assert client.post(f"{location}/retry").status_code == 409
+
+
+def test_une_seule_relance_concurrente_reussit(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Deux demandes concurrentes de reprise ne réinscrivent pas deux fois le run."""
+    client, _, payload = queue_api
+    location = _enqueue(client, payload)
+    assert client.post(f"{location}/cancel").status_code == 200
+    barrier = Barrier(2, timeout=5)
+
+    def retry() -> int:
+        barrier.wait()
+        return client.post(f"{location}/retry").status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(retry), pool.submit(retry)
+        assert sorted((first.result(timeout=5), second.result(timeout=5))) == [200, 409]
+    assert client.get(location).json()["status"] == "pending"
 
 
 def test_run_en_echec_ne_publie_ni_silver_ni_resultat(

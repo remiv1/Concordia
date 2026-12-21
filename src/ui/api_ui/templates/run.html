@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+{% set labels = {'pending':'En attente','running':'En cours','completed':'Terminé','failed':'Échec'} %}
+<a class="back" href="{{ url_for('runs.runs') }}">← Exécutions</a>
+<div class="hero"><div><p class="eyebrow">Rapprochement · Version {{ run.model_version }}</p>
+<h1>{{ run.model_id }}</h1><p class="mono">{{ run.id }}</p></div>
+<span class="badge {{ run.status }}">{{ 'Annulé' if run.error and run.error.code == 'cancelled' else labels[run.status] }}</span></div>
+{% if run.status in ('pending','running') %}
+  <div hx-get="{{ url_for('runs.run', run_id=run.id) }}" hx-trigger="every 3s" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-sync="#main:drop"></div>
+  <p class="notice">La page s’actualise automatiquement pendant le traitement.</p>
+{% endif %}
+{% if run.error %}<p class="alert" role="alert">{{ run.error.message }}</p>{% endif %}
+{% if run.status in ('pending','failed') %}
+  {% set action = 'cancel' if run.status == 'pending' else 'retry' %}
+  <form class="actions" method="post" action="{{ url_for('runs.transition', run_id=run.id, action=action) }}"
+        hx-post="{{ url_for('runs.transition', run_id=run.id, action=action) }}" hx-target="#main" hx-swap="outerHTML" hx-sync="#main:replace">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="secondary">{{ 'Annuler le run' if action == 'cancel' else 'Relancer le run' }}</button>
+  </form>
+{% endif %}
+<div class="toolbar">
+  <a class="secondary" href="{{ url_for('runs.audit', bronze_id=run.left_bronze_id) }}">Auditer la source gauche</a>
+  <a class="secondary" href="{{ url_for('runs.audit', bronze_id=run.right_bronze_id) }}">Auditer la source droite</a>
+  {% if results %}{% for format in ['csv','json','sql'] %}
+    <a class="secondary" href="{{ url_for('runs.export', run_id=run.id, format_=format) }}">Exporter {{ format|upper }}</a>
+  {% endfor %}{% endif %}
+</div>
+{% if results %}
+<div class="metrics">
+  <div class="panel padded"><strong>{{ results.matches }}</strong><span>Concordances</span></div>
+  <div class="panel padded"><strong>{{ results.ambiguous }}</strong><span>Ambiguïtés</span></div>
+  <div class="panel padded"><strong>{{ (results.unmatched_left or [])|length + (results.unmatched_right or [])|length }}</strong><span>Sans rapprochement confirmé</span></div>
+</div>
+<section class="panel padded"><h2>Décisions</h2>
+  {% set decision_labels = {'match':'Concordance','ambiguous':'Ambiguïté','below_threshold':'Sous le seuil'} %}
+  {% for decision in results.decisions + (results.below_threshold or []) %}
+    <details><summary>{{ decision_labels[decision.status] }} · {{ decision.score }} points
+      <span class="muted">Gauche {{ decision.left|join(', ') }} · Droite {{ decision.right|join(', ') }}</span></summary>
+      <dl>{% for rule, evaluation in decision.rule_results.items() %}
+        <dt>{{ rule }}</dt><dd>{{ {'passed':'Réussie','failed':'Échouée','not_evaluable':'Non évaluable'}[evaluation] }}</dd>
+      {% endfor %}</dl>
+      {% for label, operations in [('Gauche',decision.left_operations),('Droite',decision.right_operations)] %}
+        {% for operation in operations or [] %}<p><strong>{{ label }} · Ligne {{ operation.line }}</strong></p>
+          <dl>{% for key, value in operation.data.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+        {% endfor %}
+      {% endfor %}
+    </details>
+  {% else %}<p class="muted">Aucune décision à afficher.</p>{% endfor %}
+</section>
+{% for label, operations in [('Gauche',results.unmatched_left),('Droite',results.unmatched_right)] %}
+  {% if operations %}
+  <section class="panel padded"><h2>Sans rapprochement confirmé · {{ label }}</h2>
+    {% for operation in operations %}
+      <details><summary>Ligne {{ operation.line }}</summary>
+        <dl>{% for field, value in operation.data.items() %}<dt>{{ field }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+      </details>
+    {% endfor %}
+  </section>
+  {% endif %}
+{% endfor %}
+{% endif %}
+{% endblock %}

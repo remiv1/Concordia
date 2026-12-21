@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hero"><div><p class="eyebrow">Bibliothèque</p><h1>Modèles</h1>
+  <p>Définissez et réutilisez vos méthodes de rapprochement.</p></div>
+  <a class="primary" href="{{ url_for('models.edit_model') }}">+ Créer un modèle</a></div>
+<div class="cards">
+{% for model in models %}
+  <article class="panel padded"><p class="eyebrow">Version {{ model.version }}</p>
+    <h2>{{ model.name }}</h2><p class="muted">{{ 'Archivé' if model.archived else choice_labels.get(model.status, model.status) }}</p>
+    <a href="{{ url_for('models.edit_model', id=model.id, version=model.version) }}">Ouvrir le modèle →</a>
+  </article>
+{% else %}<div class="panel empty"><strong>Votre bibliothèque est vide.</strong>
+  <p>Créez un premier modèle pour comparer deux sources.</p></div>{% endfor %}
+</div>
+{% endblock %}

@@ -20,6 +20,7 @@ from functions.rules import MAPPER as RULES
 from functions.transformation import MAPPER as TRANSFORMATIONS
 from functions.transformation import get_class_and_method
 from functions.transformation.general import CAST_TYPES, General, RoundingType
+from personalized.registry import functions
 from models.contracts.model import (
     DecisionPolicy,
     Grouping,
@@ -381,13 +382,18 @@ class ModelValidator:
         :param is_last: Indique si l'opération termine la pipeline.
         :type is_last: bool
         """
-        if operation.operation not in TRANSFORMATIONS:
+        custom = None
+        if operation.operation in TRANSFORMATIONS:
+            cls, name = get_class_and_method(operation.operation)
+            method = getattr(cls, name)
+        else:
+            custom = functions("TRANSFORMATIONS").get(operation.operation)
+            method = custom
+        if method is None:
             self._add_error(
                 (*location, "operation"), f"Opération inconnue : {operation.operation}."
             )
             return
-        cls, name = get_class_and_method(operation.operation)
-        method = getattr(cls, name)
         parameters = dict(operation.parameters)
         fields = set(transformation.inputs or [])
         if transformation.inputs is not None:
@@ -396,7 +402,10 @@ class ModelValidator:
             self._cast_parameters(parameters, (*location, "parameters"))
         elif operation.operation == "regex_replace":
             self._regex_parameter(parameters, "pattern", (*location, "parameters"))
-        self._parameters(method, parameters, (*location, "parameters"), fields)
+        self._parameters(
+            method, parameters, (*location, "parameters"), fields,
+            custom_inputs=1 if custom is not None else 0,
+        )
 
     def _nary_parameters(
         self, parameters: dict[str, Any], fields: set[str], location: Location, is_last: bool
@@ -499,10 +508,13 @@ class ModelValidator:
         :type location: Location
         """
         if rule.personalized:
-            self._add_error(
-                (*location, "operation"),
-                "La validation des règles personnalisées n'est pas disponible.",
-            )
+            method = functions("RULES").get(rule.operation)
+            if method is None:
+                self._add_error((*location, "operation"), "Règle personnalisée inconnue.")
+            else:
+                self._parameters(
+                    method, rule.parameters, (*location, "parameters"), custom_inputs=2,
+                )
             return
         if rule.operation not in RULES:
             self._add_error(
@@ -571,6 +583,8 @@ class ModelValidator:
         parameters: dict[str, Any],
         location: Location,
         references: set[str] | None = None,
+        *,
+        custom_inputs: int = 0,
     ) -> None:
         """Compare les paramètres fournis à la signature de la méthode cible.
 
@@ -584,9 +598,9 @@ class ModelValidator:
         :type references: set[str] | None
         """
         remaining = dict(parameters)
-        hints = get_type_hints(method)
-        for name, parameter in inspect.signature(method).parameters.items():
-            if name == "self":
+        hints = get_type_hints(method, include_extras=True)
+        for index, (name, parameter) in enumerate(inspect.signature(method).parameters.items()):
+            if index < custom_inputs or (not custom_inputs and name == "self"):
                 continue
             if name not in remaining:
                 if parameter.default is inspect.Parameter.empty:
@@ -595,9 +609,26 @@ class ModelValidator:
             value = remaining.pop(name)
             if references is not None and isinstance(value, str) and value in references:
                 continue
-            self._check_parameter_type(name, value, hints.get(name), location)
+            self._validate_parameter(name, value, hints, location, custom=bool(custom_inputs))
         for name in remaining:
             self._add_error((*location, name), f"Paramètre inconnu : {name}.")
+
+    def _validate_parameter(
+        self,
+        name: str,
+        value: Any,
+        hints: dict[str, Any],
+        location: Location,
+        *,
+        custom: bool,
+    ) -> None:
+        if not custom:
+            self._check_parameter_type(name, value, hints.get(name), location)
+            return
+        try:
+            TypeAdapter(hints[name]).validate_python(value)
+        except ValidationError:
+            self._add_error((*location, name), f"Type invalide pour {name}.")
 
     def _check_parameter_type(
         self, name: str, value: Any, annotation: Any, location: Location

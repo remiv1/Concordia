@@ -32,6 +32,8 @@ from functions.transformation.dataset import DatasetTransformer
 from models.contracts.input import Side
 from models.contracts.model import ModelDocument
 from models.contracts.run import (
+    AuditRow,
+    BronzeAudit,
     RunCreate,
     RunDecision,
     RunDetails,
@@ -39,6 +41,7 @@ from models.contracts.run import (
     RunResults,
     RunSource,
     RunPage,
+    SilverAudit,
     TransformRequest,
     TransformResult,
     TransformSideResult,
@@ -146,7 +149,7 @@ class RunRepository:
     ) -> RunPage:
         """Retourne une page de runs et le nombre total correspondant."""
         statement = select(Run)
-        count_statement = select(func.count()).select_from(Run)
+        count_statement = select(func.count()).select_from(Run) # pylint: disable=E1102
         if status is not None:
             statement = statement.where(Run.status == status)
             count_statement = count_statement.where(Run.status == status)
@@ -165,30 +168,35 @@ class RunRepository:
 
     def cancel(self, run_id: UUID) -> Run:
         """Annule uniquement un run encore en attente."""
-        run = self.get(run_id)
-        if run.status != "pending":
-            raise RunStateError(
-                "Seul un run en attente peut être annulé."
-            )
-        run.status = "failed"
-        run.error = {
-            "code": "cancelled",
-            "message": "Le run a été annulé avant son exécution.",
-        }
-        self.session.commit()
-        return run
+        return self._transition(
+            run_id, "pending", "Seul un run en attente peut être annulé.",
+            status="failed", error={
+                "code": "cancelled",
+                "message": "Le run a été annulé avant son exécution.",
+            },
+        )
 
     def retry(self, run_id: UUID) -> Run:
         """Remet en attente un run échoué."""
-        run = self.get(run_id)
-        if run.status != "failed":
-            raise RunStateError("Seul un run échoué peut être relancé.")
-        run.status = "pending"
-        run.error = None
-        run.left_silver_id = None
-        run.right_silver_id = None
-        run.results = None
-        self.session.commit()
+        return self._transition(
+            run_id, "failed", "Seul un run échoué peut être relancé.",
+            status="pending", error=None, left_silver_id=None, right_silver_id=None, results=None,
+        )
+
+    def _transition(self, run_id: UUID, expected: str, message: str, **values: object) -> Run:
+        try:
+            run = self.session.scalars(
+                update(Run).where(Run.id == run_id, Run.status == expected)
+                .values(**values).returning(Run),
+                execution_options={"populate_existing": True},
+            ).one_or_none()
+            if run is None:
+                self.get(run_id)
+                raise RunStateError(message)
+            self.session.commit()
+        except (SQLAlchemyError, RunReferenceError, RunStateError):
+            self.session.rollback()
+            raise
         return run
 
     def fail_interrupted(self) -> None:
@@ -245,6 +253,20 @@ class RunRepository:
         ).run_with_diagnostics(max_candidates=None if run.force else DEFAULT_MAX_CANDIDATES)
         decisions = [RunDecision.model_validate(item) for item in candidates]
         below_threshold = [RunDecision.model_validate(item) for item in diagnostics]
+        results = self._build_results(left, right, decisions, below_threshold)
+        left_silver, right_silver = self._save_silver_pair(
+            (run.model_id, run.model_version), (left.id, right.id), (left_data, right_data)
+        )
+        run.complete(left_silver.id, right_silver.id, results)
+        self.session.commit()
+
+    @staticmethod
+    def _build_results(
+        left: Bronze,
+        right: Bronze,
+        decisions: list[RunDecision],
+        below_threshold: list[RunDecision],
+    ) -> RunResults:
         left_operations = [
             RunOperation(line=index, data=row) for index, row in enumerate(left.data, 1)
         ]
@@ -260,7 +282,7 @@ class RunRepository:
                 matched_left.update(decision.left)
                 matched_right.update(decision.right)
         matches = sum(item.status == "match" for item in decisions)
-        results = RunResults(
+        return RunResults(
             decisions=decisions,
             matches=matches,
             ambiguous=len(decisions) - matches,
@@ -268,11 +290,6 @@ class RunRepository:
             unmatched_right=[item for item in right_operations if item.line not in matched_right],
             below_threshold=below_threshold,
         )
-        left_silver, right_silver = self._save_silver_pair(
-            (run.model_id, run.model_version), (left.id, right.id), (left_data, right_data)
-        )
-        run.complete(left_silver.id, right_silver.id, results)
-        self.session.commit()
 
     def _fail(self, run_id: UUID, code: str, message: str) -> None:
         self.session.rollback()
@@ -412,13 +429,13 @@ class RunRepository:
         self.session.flush()
         return left, right
 
-    def audit(self, bronze_id: UUID) -> dict[str, Any]:
+    def audit(self, bronze_id: UUID) -> BronzeAudit:
         """Trace les transformations des jeux Silver associés à un Bronze.
 
         :param bronze_id: Identifiant du jeu Bronze à auditer.
         :type bronze_id: UUID
         :returns: Métadonnées du Bronze et traces par jeu Silver.
-        :rtype: dict[str, Any]
+        :rtype: BronzeAudit
         :raises RunReferenceError: Si le Bronze ou son modèle est introuvable.
         :raises RunTransformationError: Si une transformation ne peut pas être rejouée.
         """
@@ -427,29 +444,32 @@ class RunRepository:
             raise RunReferenceError("Bronze introuvable.")
 
         silvers = list(self.session.scalars(
-            select(Silver).where(Silver.bronze_id == bronze_id)
+            select(Silver) \
+                .where(Silver.bronze_id == bronze_id) \
+                .order_by(Silver.created_at, Silver.id)
         ))
-        audits: list[dict[str, Any]] = []
+        snapshots = dict(self.session.execute(
+            select(Run.left_silver_id, Run.model_snapshot)
+            .where(Run.left_silver_id.in_([silver.id for silver in silvers]))
+            .union_all(
+                select(Run.right_silver_id, Run.model_snapshot)
+                .where(Run.right_silver_id.in_([silver.id for silver in silvers]))
+            )
+        ).all())
+        audits: list[SilverAudit] = []
         for silver in silvers:
-            model = self.session.get(ModelVersion, (silver.model_id, silver.model_version))
-            if model is None:
-                raise RunReferenceError("Modèle associé au jeu Silver introuvable.")
+            snapshot = snapshots.get(silver.id)
+            if snapshot is None:
+                snapshot = self._model(silver.model_id, silver.model_version).to_document()
             try:
-                document = ModelDocument.model_validate(model.to_document())
+                document = ModelDocument.model_validate(snapshot)
                 audit = DatasetTransformer(bronze.data, document, silver.side).audit()
+                rows = [AuditRow.model_validate(row) for row in audit["rows"]]
             except ValueError as error:
                 raise RunTransformationError(str(error), bronze.id, bronze.id) from error
-            recomputed = [row["output"] for row in audit["rows"]]
-            audits.append({
-                "silver_id": str(silver.id),
-                "model_id": silver.model_id,
-                "model_version": silver.model_version,
-                "side": silver.side,
-                "matches_silver": recomputed == silver.data,
-                "rows": audit["rows"],
-            })
-        return {
-            "bronze_id": str(bronze.id),
-            "side": bronze.side,
-            "audits": audits,
-        }
+            audits.append(SilverAudit(
+                silver_id=silver.id, model_id=silver.model_id, model_version=silver.model_version,
+                side=Side(silver.side).value,
+                matches_silver=[row.output for row in rows] == silver.data, rows=rows,
+            ))
+        return BronzeAudit(bronze_id=bronze.id, side=Side(bronze.side).value, audits=audits)

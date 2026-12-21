@@ -15,6 +15,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from conf.api import SessionDep
 from models.contracts.run import (
@@ -93,11 +94,14 @@ def transform(request: TransformRequest, session: SessionDep) -> TransformResult
         ) from error
 
 
-@router.get("/bronze/{bronze_id}/audit")
+@router.get("/bronze/{bronze_id}/audit", responses={
+    404: {"description": "Jeu Bronze introuvable."},
+    422: {"description": "Identifiant invalide ou transformation impossible à rejouer."},
+})
 def audit_bronze(bronze_id: UUID, session: SessionDep) -> BronzeAudit:
     """Retourne la trace des transformations associées à un jeu Bronze."""
     try:
-        return BronzeAudit.model_validate(RunRepository(session).audit(bronze_id))
+        return RunRepository(session).audit(bronze_id)
     except RunReferenceError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except RunTransformationError as error:
@@ -177,9 +181,17 @@ def get_run(run_id: UUID, session: SessionDep) -> RunDetails:
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
-@router.get("/{run_id}/results")
-def get_run_results(run_id: UUID, session: SessionDep) -> RunResults:
-    """Retourne les résultats uniquement après publication complète."""
+def completed_results(session: Session, run_id: UUID) -> RunResults:
+    """Lit les résultats publiés d'un run terminé.
+
+    :param session: Session de base de données.
+    :type session: Session
+    :param run_id: Identifiant du run.
+    :type run_id: UUID
+    :returns: Résultats du run.
+    :rtype: RunResults
+    :raises HTTPException: 404 si le run est inconnu, 409 s'il n'est pas terminé.
+    """
     try:
         run = RunRepository(session).get(run_id)
     except RunReferenceError as error:
@@ -189,3 +201,9 @@ def get_run_results(run_id: UUID, session: SessionDep) -> RunResults:
             status_code=409, detail={"code": "run_not_completed", "status": run.status}
         )
     return RunResults.model_validate(run.results)
+
+
+@router.get("/{run_id}/results")
+def get_run_results(run_id: UUID, session: SessionDep) -> RunResults:
+    """Retourne les résultats uniquement après publication complète."""
+    return completed_results(session, run_id)

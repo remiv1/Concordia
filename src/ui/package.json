@@ -1,0 +1,13 @@
+{
+  "name": "concordia-ui",
+  "private": true,
+  "scripts": {
+    "build": "sass --style=compressed --no-source-map styles/ui.scss api_ui/static/dist/ui.css && cp node_modules/htmx.org/dist/htmx.min.js node_modules/htmx.org/LICENSE api_ui/static/dist/"
+  },
+  "dependencies": {
+    "htmx.org": "2.0.8"
+  },
+  "devDependencies": {
+    "sass": "1.97.3"
+  }
+}

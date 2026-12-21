@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+{% set labels = {'pending':'En attente','running':'En cours','completed':'Terminé','failed':'Échec'} %}
+<div class="hero"><div><p class="eyebrow">Activité</p><h1>Exécutions</h1>
+  <p>Retrouvez les rapprochements, suivez leur progression et examinez les décisions.</p></div>
+  <a class="primary" href="{{ url_for('runs.new_run') }}">+ Nouveau rapprochement</a>
+</div>
+<section class="panel">
+  <form class="toolbar" action="{{ url_for('runs.runs') }}" method="get" hx-get="{{ url_for('runs.runs') }}"
+        hx-target="#main" hx-swap="outerHTML" hx-push-url="true">
+    <div><label for="status">État</label><select name="status" id="status">
+      <option value="">Tous les états</option>{% for key, label in labels.items() %}
+      <option value="{{ key }}" {{ 'selected' if key == status }}>{{ label }}</option>{% endfor %}
+    </select></div><button class="secondary">Filtrer</button>
+    <span class="muted">{{ page.total }} exécution(s)</span>
+  </form>
+  {% if page.items is defined and page['items'] %}
+  <div class="scroll"><table><thead><tr><th>Modèle</th><th>Version</th><th>Soumis le</th><th>État</th><th></th></tr></thead>
+  <tbody>{% for run in page['items'] %}<tr>
+    <td class="strong">{{ run.model_id }}</td><td>{{ run.model_version }}</td>
+    <td><time datetime="{{ run.created_at }}">{{ run.created_at[:16]|replace('T', ' à ') }}</time></td>
+    <td><span class="badge {{ run.status }}">{{ 'Annulé' if run.error and run.error.code == 'cancelled' else labels[run.status] }}</span></td>
+    <td><a href="{{ url_for('runs.run', run_id=run.id) }}">Ouvrir <span aria-hidden="true">→</span></a></td>
+  </tr>{% endfor %}</tbody></table></div>
+  {% else %}<div class="empty"><strong>Aucune exécution sur cette page.</strong><p>Changez le filtre ou démarrez un rapprochement.</p></div>{% endif %}
+  <div class="pagination" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+    {% if page.offset %}<a class="secondary" href="{{ url_for('runs.runs', offset=[0,page.offset-page.limit]|max, status=status) }}">← Précédent</a>{% endif %}
+    {% if page.offset + page.limit < page.total %}<a class="secondary" href="{{ url_for('runs.runs', offset=page.offset+page.limit, status=status) }}">Suivant →</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

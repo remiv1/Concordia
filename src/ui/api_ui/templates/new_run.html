@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="back" href="{{ url_for('runs.runs') }}">← Exécutions</a>
+<div class="hero"><div><p class="eyebrow">Nouveau rapprochement</p><h1>Comparer deux sources</h1>
+<p>Choisissez le modèle et importez vos deux fichiers. Concordia s’occupe de la préparation.</p></div></div>
+{% if models %}
+<form class="panel padded fields" action="{{ url_for('runs.start_run') }}" method="post" enctype="multipart/form-data"
+      hx-post="{{ url_for('runs.start_run') }}" hx-encoding="multipart/form-data" hx-target="#main" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="field"><label for="model">Modèle à appliquer</label><select name="model" id="model" required>
+    <option value="">— Sélectionner —</option>
+    {% for model in models %}<option value='{{ [model.id, model.version]|tojson }}'>{{ model.name }} · {{ model.version }}</option>{% endfor %}
+  </select></div>
+  <div class="two-col">
+    {% for side, label in [('left','Gauche'),('right','Droite')] %}
+      <div class="file-card field"><label for="{{ side }}">Fichier · {{ label }}</label>
+        <input required id="{{ side }}" type="file" name="{{ side }}" accept=".csv,.xlsx,.json">
+        <small>CSV, Excel ou JSON</small></div>
+    {% endfor %}
+  </div>
+  <div class="actions"><button class="primary">Lancer le rapprochement</button></div>
+</form>
+{% else %}<div class="panel empty"><p>Créez d’abord un modèle de rapprochement.</p>
+<a class="primary" href="{{ url_for('models.edit_model') }}">Créer un modèle</a></div>{% endif %}
+{% endblock %}

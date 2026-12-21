@@ -18,13 +18,14 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from itertools import combinations
 from math import comb
 import re
 from typing import Literal
+
+from pydantic import ConfigDict
 
 from functions.rules import (
     BoolealRules as Booleal,
@@ -39,9 +40,12 @@ from functions.validate_model import ModelValidator
 from models.contracts.model import (
     DecisionPolicy, ModelDocument, PolicyRule, Rule, Thresholds, Transformation,
 )
-from models.contracts.run import JsonDataset, JsonScalar, RuleEvaluation, ScoreStep
+from models.contracts.run import (
+    DecisionOutcome, DecisionReason, DecisionStatus, JsonDataset, JsonScalar, RuleEvaluation,
+    RuleResult, ScoreStep,
+)
+from personalized.registry import functions, invoke
 
-type RuleResult = Literal["passed", "failed", "not_evaluable"]
 type Value = JsonScalar | Decimal
 type CandidateSize = tuple[int, int]
 
@@ -56,20 +60,11 @@ class CandidateLimitError(ReconciliationError):
     """La limite de paires et de groupes candidats est dépassée."""
 
 
-@dataclass(frozen=True, slots=True)
-class CandidateDecision: # pylint: disable=R0902
-    """Décision et éléments d'explication, avec des numéros de ligne à partir de 1."""
+class CandidateDecision(DecisionOutcome):
+    """Décision et éléments d'explication complets d'un candidat évalué."""
 
-    left: tuple[int, ...]
-    right: tuple[int, ...]
-    score: Decimal
-    status: Literal["match", "ambiguous", "below_threshold"]
-    reason: Literal[
-        "threshold_reached", "below_match_threshold", "overlap", "equal_score",
-        "below_ambiguous_threshold",
-    ]
-    rule_results: dict[str, RuleResult]
-    missing_fields: dict[str, tuple[str, ...]]
+    model_config = ConfigDict(frozen=True)
+
     thresholds: Thresholds
     rule_details: dict[str, RuleEvaluation]
     score_details: list[ScoreStep]
@@ -150,7 +145,7 @@ class Reconciler:
                 below_threshold.extend(best)
             elif len(best) > 1:
                 decisions.extend(
-                    replace(candidate, status="ambiguous", reason="equal_score")
+                    candidate.model_copy(update={"status": "ambiguous", "reason": "equal_score"})
                     for candidate in best
                 )
             elif best:
@@ -300,7 +295,7 @@ class Reconciler:
                 left.update(item.left)
                 right.update(item.right)
         return [
-            replace(item, status="ambiguous", reason="overlap")
+            item.model_copy(update={"status": "ambiguous", "reason": "overlap"})
             if item.status == "match" and (
                 any(left[line] > 1 for line in item.left)
                 or any(right[line] > 1 for line in item.right)
@@ -359,19 +354,18 @@ class Reconciler:
         score, results, missing_fields, rule_details, score_details = self._score(
             policy, left, right
         )
+        status: DecisionStatus
+        reason: DecisionReason
         if score >= self._decimal(thresholds.match):
-            return CandidateDecision(
-                left, right, score, "match", "threshold_reached", results, missing_fields,
-                thresholds, rule_details, score_details,
-            )
-        if score >= self._decimal(thresholds.ambiguous):
-            return CandidateDecision(
-                left, right, score, "ambiguous", "below_match_threshold", results, missing_fields,
-                thresholds, rule_details, score_details,
-            )
-        return CandidateDecision(
-            left, right, score, "below_threshold", "below_ambiguous_threshold",
-            results, missing_fields, thresholds, rule_details, score_details,
+            status, reason = "match", "threshold_reached"
+        elif score >= self._decimal(thresholds.ambiguous):
+            status, reason = "ambiguous", "below_match_threshold"
+        else:
+            status, reason = "below_threshold", "below_ambiguous_threshold"
+        return CandidateDecision.model_construct(
+            left=left, right=right, score=score, status=status, reason=reason,
+            rule_results=results, missing_fields=missing_fields, thresholds=thresholds,
+            rule_details=rule_details, score_details=score_details,
         )
 
     def _score(
@@ -584,24 +578,35 @@ class Reconciler:
         :rtype: tuple[bool, float | None]
         """
         parameters = dict(rule.parameters)
+        if rule.personalized:
+            function = functions("RULES").get(rule.operation)
+            if function is None:
+                raise ReconciliationError("Règle personnalisée inconnue.")
+            return self._boolean_result(invoke(function, left, right, **parameters)), None
         if rule.operation == "numeric_tolerance":
-            if "type" in parameters:
-                if "type_" in parameters:
-                    raise ReconciliationError("Utiliser type ou type_, mais pas les deux.")
-                parameters["type_"] = parameters.pop("type")
-            if "value" in parameters:
-                tolerance = self._decimal(parameters["value"])
-                parameters["value"] = (
-                    float(tolerance) if parameters.get("type_") == "RELATIVE" else tolerance
-                )
+            self._normalize_tolerance(parameters)
         instance = self._rule_instance(rule.operation, left, right)
         if rule.operation == "string_similarity" and isinstance(instance, Stringal):
             return instance.evaluate_similarity(**parameters)
         method = getattr(instance, MAPPER[rule.operation].__name__)
-        result: object = method(**parameters)
+        return self._boolean_result(method(**parameters)), None
+
+    @staticmethod
+    def _boolean_result(result: object) -> bool:
         if not isinstance(result, bool):
             raise ReconciliationError("La règle doit retourner un booléen.")
-        return result, None
+        return result
+
+    def _normalize_tolerance(self, parameters: dict[str, Value]) -> None:
+        if "type" in parameters:
+            if "type_" in parameters:
+                raise ReconciliationError("Utiliser type ou type_, mais pas les deux.")
+            parameters["type_"] = parameters.pop("type")
+        if "value" in parameters:
+            tolerance = self._decimal(parameters["value"])
+            parameters["value"] = (
+                float(tolerance) if parameters.get("type_") == "RELATIVE" else tolerance
+            )
 
     def _rule_instance(
         self, operation: str, left: Value, right: Value

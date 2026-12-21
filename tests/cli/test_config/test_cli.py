@@ -347,18 +347,11 @@ def test_address_rejects_empty_value(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not saved
 
 
-def test_ports_updates_only_provided_values(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ports_updates_only_provided_values(
+    monkeypatch: pytest.MonkeyPatch, default_ports: dict[str, int],
+) -> None:
     """Teste le changement sélectif des ports."""
-    config: dict[str, Any] = {
-        "addresses": {},
-        "ports": {
-            "core": 39000,
-            "input": 39270,
-            "output": 39271,
-            "ia": 39272,
-            "config": 39273,
-        },
-    }
+    config: dict[str, Any] = {"addresses": {}, "ports": default_ports}
     saved: list[dict[str, Any]] = []
 
     monkeypatch.setattr(ports_commands, "load_config", lambda: config)

@@ -1,0 +1,23 @@
+FROM node:24-slim AS assets
+
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY styles ./styles
+RUN npm run build
+
+FROM python:3.14-slim
+
+WORKDIR /opt/concordia-ui
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY api_ui ./api_ui
+COPY --from=assets /build/api_ui/static/dist ./api_ui/static/dist
+
+USER 10001
+
+EXPOSE 39100
+
+CMD ["gunicorn", "--no-control-socket", "--bind", "0.0.0.0:39100", "--workers", "2", "--threads", "4", "--timeout", "180", "api_ui.main:create_app()"]

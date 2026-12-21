@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from conf.api import SessionDep
+from functions.catalog import OperationCatalog, catalog
 from functions.validate_model import ModelValidator
 from models.contracts.model import ModelDocument
 from repositories.model import (
@@ -24,6 +25,12 @@ from repositories.model import (
 )
 
 router = APIRouter(prefix="/model", tags=["model"])
+
+
+@router.get("/operations")
+def list_operations() -> OperationCatalog:
+    """Expose les opérations et les paramètres disponibles dans l'éditeur."""
+    return catalog()
 
 
 @router.post("/validate")

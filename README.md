@@ -38,7 +38,7 @@ Le projet est au stade Alpha. Les composants implémentés permettent déjà d'i
 | Export CSV, JSON et SQL | Implémenté |
 | CLI Typer | Implémentée pour les modèles, ports, exécutions et configuration |
 | API Core, Input, Output et Configuration | Implémentées |
-| Interface graphique | Non implémentée |
+| Interface graphique | Atelier Flask/HTMX : modèles, imports, exécutions, audit et exports |
 | Assistance IA | Structure prévue, sans intégration complète |
 | Persistance SaaS et utilisateurs | Hors périmètre du MVP |
 
@@ -125,7 +125,7 @@ Le détail des commandes disponibles se trouve dans la [documentation de la CLI]
 - [Architecture](docs/02_Architecture.md) — APIs, ports et flux.
 - [Modèles Concordia](docs/03_Models.md) — transformations, règles, décisions et rapports.
 - [Interface CLI](docs/interfaces/cli/10_cli.md) — commandes, options et exemples.
-- [Interface GUI](docs/interfaces/gui/20_gui.md) — spécification envisagée.
+- [Interface GUI](docs/interfaces/gui/20_gui.md) — démarrage, éditeur visuel et fonctions personnalisées.
 
 ## Développement
 

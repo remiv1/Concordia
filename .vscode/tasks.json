@@ -28,6 +28,20 @@
             "problemMatcher": []
         },
         {
+            "label": "Build UI",
+            "type": "shell",
+            "command": "${input:containerer}",
+            "args": [
+                "build",
+                "-f",
+                "${cwd}/src/ui/containerfile.ui",
+                "-t",
+                "ghcr.io/remiv1/concordia:gui",
+                "${cwd}/src/ui/"
+            ],
+            "problemMatcher": []
+        },
+        {
             "label": "Run Core",
             "type": "shell",
             "command": "${input:containerer}",
@@ -46,6 +60,45 @@
                 "--name",
                 "Concordia",
                 "ghcr.io/remiv1/concordia:pre"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Run UI",
+            "type": "shell",
+            "command": "${input:containerer}",
+            "args": [
+                "run",
+                "--rm",
+                "-d",
+                "-p",
+                "39100:39100",
+                "--add-host=host.containers.internal:host-gateway",
+                "--env-file",
+                "${cwd}/src/ui/.env.example",
+                "--name",
+                "Concordia-UI",
+                "ghcr.io/remiv1/concordia:gui"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Stop Core",
+            "type": "shell",
+            "command": "${input:containerer}",
+            "args": [
+                "stop",
+                "Concordia"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Stop UI",
+            "type": "shell",
+            "command": "${input:containerer}",
+            "args": [
+                "stop",
+                "Concordia-UI"
             ],
             "problemMatcher": []
         }

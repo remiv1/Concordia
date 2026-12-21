@@ -22,7 +22,9 @@ Tout ce qui rentre ou sort via le contrat de l'API passe par ce port. Donc si le
 
 ### :39100 API UI
 
-Ce port est destiné à l'interface utilisateur servie par Flask.
+Ce port sert l'[atelier Flask/HTMX](interfaces/gui/20_gui.md), déployé
+séparément. Il dialogue côté serveur avec les APIs Core, Input et Output ;
+le navigateur ne reçoit pas leur jeton d'accès.
 
 ### :39270 API Input
 

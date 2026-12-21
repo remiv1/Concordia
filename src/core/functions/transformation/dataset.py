@@ -21,6 +21,7 @@ from functions.normalize import Dataset
 from functions.transformation import MAPPER, get_class_and_method
 from functions.transformation.general import CAST_TYPES, RoundingType
 from models.contracts.model import ModelDocument, Operation, Transformation
+from personalized.registry import functions, invoke
 
 
 class TransformationError(ValueError):
@@ -95,6 +96,10 @@ class DatasetTransformer:
 
         :raises TransformationError: Si l'opération n'est pas enregistrée.
         """
+        if operation.operation not in MAPPER:
+            function = functions("TRANSFORMATIONS").get(operation.operation)
+            if function is not None:
+                return invoke(function, value, **parameters)
         try:
             cls, method_name = get_class_and_method(operation.operation)
         except KeyError as error:
@@ -123,7 +128,12 @@ class DatasetTransformer:
         for name in cast(list[str], names):
             values[name] = self._apply(operation, values[name], self._parameters(operation, values))
 
-    def _transform_multiple(self, row: dict[str, Any], transformation: Transformation) -> Any:
+    def _transform_multiple(
+        self,
+        row: dict[str, Any],
+        transformation: Transformation,
+        operations: list[dict[str, Any]] | None = None,
+    ) -> Any:
         """Exécute la pipeline d'une transformation n-aire sur une ligne.
 
         :param row: Ligne contenant les champs d'entrée.
@@ -140,29 +150,38 @@ class DatasetTransformer:
         output: Any = None
         has_output = False
         for operation in transformation.pipeline:
-            raw_parameters = dict(operation.parameters)
-            names = raw_parameters.pop("values", None)
-            single = operation.model_copy(update={"parameters": raw_parameters})
-            if names is not None:
-                self._apply_many(single, names, values)
-                has_output = False
-            else:
-                name = raw_parameters.pop("value", None)
-                if not isinstance(name, str) or name not in values:
-                    raise TransformationError(
-                        "Le paramètre value doit référencer un champ inputs."
-                    )
-                single = operation.model_copy(update={"parameters": raw_parameters})
-                output = self._apply(single, values[name], self._parameters(single, values))
-                has_output = True
+            before = dict(values) if operations is not None else None
+            has_output, output = self._apply_multiple_operation(operation, values)
+            if operations is not None:
+                after = dict(values)
+                if has_output and transformation.output is not None:
+                    after[transformation.output] = output
+                self._record_operation(operations, operation, before, after)
         if not has_output:
             raise TransformationError(
                 "La transformation n-aire doit produire une valeur finale."
             )
         return output
 
+    def _apply_multiple_operation(
+        self,
+        operation: Operation,
+        values: dict[str, Any],
+    ) -> tuple[bool, Any]:
+        parameters = dict(operation.parameters)
+        names = parameters.pop("values", None)
+        if names is not None:
+            self._apply_many(operation.model_copy(update={"parameters": parameters}), names, values)
+            return False, None
+        name = parameters.pop("value", None)
+        if not isinstance(name, str) or name not in values:
+            raise TransformationError("Le paramètre value doit référencer un champ inputs.")
+        single = operation.model_copy(update={"parameters": parameters})
+        return True, self._apply(single, values[name], self._parameters(single, values))
+
     def _transform_row(
-        self, row: dict[str, Any], transformation: Transformation
+        self, row: dict[str, Any], transformation: Transformation,
+        operations: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Applique une transformation à une ligne et renvoie la ligne modifiée.
 
@@ -180,14 +199,19 @@ class DatasetTransformer:
         if transformation.input is not None:
             value: Any = result[transformation.input]
             for operation in transformation.pipeline:
+                before = value
                 value = self._apply(operation, value, self._parameters(operation))
+                if operations is not None:
+                    self._record_operation(operations, operation, before, value)
             result[transformation.output or transformation.input] = value
         else:
             if transformation.output is None:
                 raise TransformationError(
                     "La transformation n-aire doit définir un champ de sortie."
                 )
-            result[transformation.output] = self._transform_multiple(result, transformation)
+            result[transformation.output] = self._transform_multiple(
+                result, transformation, operations
+            )
         return result
 
     def _json_value(self, value: Any) -> str | int | float | bool | None:
@@ -222,13 +246,8 @@ class DatasetTransformer:
         :rtype: Dataset
         :raises TransformationError: Si une opération ou une valeur est invalide
         """
-        transformations = [
-            item for item in self.document.transformations if item.source == self.side
-        ]
-        for transformation in transformations:
-            for operation in transformation.pipeline:
-                if operation.operation not in MAPPER:
-                    raise TransformationError(f"Opération inconnue : {operation.operation}.")
+        transformations = self._selected_transformations()
+        self._validate_operations(transformations)
         rows: list[dict[str, Any]] = [dict(row) for row in self.dataset]
         for index, row in enumerate(rows):
             for transformation in transformations:
@@ -269,89 +288,28 @@ class DatasetTransformer:
         """
         for transformation in transformations:
             for operation in transformation.pipeline:
-                if operation.operation not in MAPPER:
+                if operation.operation not in MAPPER and operation.operation not in functions(
+                    "TRANSFORMATIONS"
+                ):
                     raise TransformationError(
                         f"Opération inconnue : {operation.operation}."
                     )
 
-    def _audit_unary(
-        self,
-        row: dict[str, Any],
-        transformation: Transformation,
-        operations: list[dict[str, Any]],
+    def _trace_value(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: self._json_value(item)
+                    for key, item in cast(dict[str, Any], value).items()}
+        return self._json_value(value)
+
+    def _record_operation(
+        self, operations: list[dict[str, Any]], operation: Operation, before: Any, after: Any,
     ) -> None:
-        """Trace une transformation appliquée à un seul champ.
-
-        :param row: Ligne d'entrée originale.
-        :type row: dict[str, Any]
-        :param transformation: Transformation à appliquer.
-        :type transformation: Transformation
-        :param operations: Liste des opérations appliquées pour audit.
-        :type operations: list[dict[str, Any]]
-
-        :raises TransformationError: Si une opération ou une valeur est invalide.
-        """
-        value = row[transformation.input or ""]
-        for operation in transformation.pipeline:
-            before = value
-            value = self._apply(operation, value, self._parameters(operation))
-            operations.append({
-                "operation": operation.operation,
-                "parameters": operation.parameters,
-                "before": before,
-                "after": value,
-            })
-        row[transformation.output or transformation.input or ""] = value
-
-    def _audit_multiple(
-        self,
-        row: dict[str, Any],
-        transformation: Transformation,
-        operations: list[dict[str, Any]],
-    ) -> None:
-        """Trace une transformation appliquée à plusieurs champs.
-
-        :param row: Ligne d'entrée originale.
-        :type row: dict[str, Any]
-        :param transformation: Transformation à appliquer.
-        :type transformation: Transformation
-        :param operations: Liste des opérations appliquées pour audit.
-        :type operations: list[dict[str, Any]]
-
-        :raises TransformationError: Si une opération ou une valeur est invalide.
-        """
-        values = {name: row[name] for name in transformation.inputs or []}
-        has_output = False
-        for operation in transformation.pipeline:
-            raw_parameters = dict(operation.parameters)
-            names = raw_parameters.pop("values", None)
-            single = operation.model_copy(update={"parameters": raw_parameters})
-            before = dict(values)
-            if names is not None:
-                self._apply_many(single, names, values)
-            else:
-                name = raw_parameters.pop("value", None)
-                if not isinstance(name, str) or name not in values:
-                    raise TransformationError(
-                        "Le paramètre value doit référencer un champ inputs."
-                    )
-                output = self._apply(
-                    single, values[name], self._parameters(single, values)
-                )
-                if transformation.output is not None:
-                    row[transformation.output] = output
-                    values[transformation.output] = output
-                    has_output = True
-            operations.append({
-                "operation": operation.operation,
-                "parameters": operation.parameters,
-                "before": before,
-                "after": dict(values),
-            })
-        if not has_output:
-            raise TransformationError(
-                "La transformation n-aire doit produire une valeur finale."
-            )
+        operations.append({
+            "operation": operation.operation,
+            "parameters": operation.parameters,
+            "before": self._trace_value(before),
+            "after": self._trace_value(after),
+        })
 
     def _audit_row(
         self,
@@ -378,10 +336,7 @@ class DatasetTransformer:
         for transformation in transformations:
             operations: list[dict[str, Any]] = []
             try:
-                if transformation.input is not None:
-                    self._audit_unary(row, transformation, operations)
-                else:
-                    self._audit_multiple(row, transformation, operations)
+                row = self._transform_row(row, transformation, operations)
             except (
                 KeyError,
                 TypeError,

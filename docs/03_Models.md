@@ -509,4 +509,16 @@ Ainsi les règles des `decision_policy` sont les suivantes :
 
 > **Les test_report c'est _`Quels sont les résultats des règles et de la décision policy ?`_**
 
-Les élements possibles seront définis par la suite.
+L'atelier graphique produit la forme suivante (étape « Rapport de test ») :
+
+```yaml
+test_report:
+  enabled: true
+  metrics:
+    - decision_distribution   # répartition des décisions
+    - deterministic_coverage  # part décidée par une règle bloquante
+    - rule_usage              # utilisation de chaque règle
+    - score_distribution      # répartition des scores
+```
+
+Toute autre forme reste acceptée par le contrat et est conservée telle quelle par l'atelier. D'autres éléments pourront être définis par la suite.

@@ -25,21 +25,13 @@ def test_health_checks_selected_services(
     monkeypatch: pytest.MonkeyPatch,
     arguments: list[str],
     expected_services: list[str],
+    default_ports: dict[str, int],
 ) -> None:
     """Teste que seuls les services sélectionnés sont vérifiés."""
     calls: list[tuple[str, str, int]] = []
 
-    def fake_load_config() -> dict[str, dict[str, str | int]]:
-        return {
-            "addresses": {"core": "127.0.0.9"},
-            "ports": {
-                "core": 39000,
-                "input": 39270,
-                "output": 39271,
-                "ia": 39272,
-                "config": 39273,
-            },
-        }
+    def fake_load_config() -> dict[str, dict[str, str] | dict[str, int]]:
+        return {"addresses": {"core": "127.0.0.9"}, "ports": default_ports}
 
     def fake_check_health(
         service: str,

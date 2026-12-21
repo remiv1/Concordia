@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "fields.html" import render with context %}
+{% block content %}
+{% set current = steps[step] %}
+{% set last = steps|length - 1 %}
+<a class="back" href="{{ url_for('models.models') }}">← Modèles</a>
+<div class="hero">
+  <div><p class="eyebrow">Atelier de modèles</p>
+    <h1>{{ 'Modifier un modèle' if editing else 'Créer un modèle' }}</h1>
+    <p>{{ document.model.name or 'Nouveau modèle' }}</p>
+  </div>
+</div>
+<form class="wizard" action="{{ url_for('models.submit_model') }}" method="post"
+      hx-post="{{ url_for('models.submit_model') }}" hx-target="#main" hx-swap="outerHTML swap:160ms"
+      hx-sync="this:queue last">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="draft" value="{{ draft }}">
+  {# Bouton par défaut de la touche Entrée : avance d'une étape. #}
+  <button type="submit" name="editor_action" value="step:{{ step + 1 if step < last else step }}" hidden></button>
+  <button type="submit" name="editor_action" value="refresh" data-refresh-button formnovalidate hidden></button>
+  <nav class="stepper" aria-label="Étapes de création du modèle">
+    <ol>
+      {% for item in steps %}
+      <li class="{{ 'current' if loop.index0 == step else ('done' if loop.index0 < step else '') }}">
+        <button type="submit" name="editor_action" value="step:{{ loop.index0 }}" formnovalidate
+                {% if loop.index0 == step %}aria-current="step"{% endif %}>
+          <span class="step-number" aria-hidden="true">{{ loop.index }}</span>
+          <span class="step-label">{{ item.title }}
+            {% if counts[loop.index0] %}<small>{{ counts[loop.index0] }}</small>{% endif %}</span>
+        </button>
+      </li>
+      {% endfor %}
+    </ol>
+  </nav>
+  {% if errors %}<div class="alert" role="alert" tabindex="-1"><strong>Le modèle n’a pas été enregistré.</strong>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if notice %}<output class="notice">{{ notice }}</output>{% endif %}
+  <section class="wizard-step" data-direction="{{ direction }}" data-step="{{ step }}" aria-labelledby="step-title">
+    <header class="step-header">
+      <p class="eyebrow">Étape {{ step + 1 }} sur {{ steps|length }}</p>
+      <h2 id="step-title" tabindex="-1">{{ current.title }}</h2>
+      <p>{{ current.summary }}</p>
+    </header>
+    {% if current.key == 'files' %}
+      {% include "steps/files.html" %}
+    {% elif current.key == 'columns' %}
+      {% include "steps/columns.html" %}
+    {% else %}
+      <div class="fields">
+        {% for name, child in tree.children %}{{ render(child, name) }}{% endfor %}
+      </div>
+    {% endif %}
+  </section>
+  <div class="form-footer">
+    {% if step > 0 %}
+      <button class="secondary" type="submit" name="editor_action" value="step:{{ step - 1 }}" formnovalidate>← {{ steps[step - 1].title }}</button>
+    {% endif %}
+    <span class="spacer"></span>
+    <button class="secondary" type="submit" name="editor_action" value="validate">Vérifier le modèle</button>
+    {% if step < last %}
+      {% if editing %}<button class="secondary" type="submit" name="editor_action" value="save">Enregistrer</button>{% endif %}
+      <button class="primary" type="submit" name="editor_action" value="step:{{ step + 1 }}">{{ steps[step + 1].title }} →</button>
+    {% else %}
+      <button class="primary" type="submit" name="editor_action" value="save">Enregistrer le modèle</button>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}

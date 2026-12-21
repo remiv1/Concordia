@@ -1,0 +1,84 @@
+{% macro render(node, label='') %}
+{% set s = node.schema %}
+{% set p = node.path %}
+{% if s.type == 'preserved' %}
+  <p class="muted small">{{ label }} : réglage historique conservé tel quel.</p>
+{% elif node.optional and node.value is none %}
+  <button class="subtle" type="submit" name="editor_action" value="enable:{{ p }}" formnovalidate>+ {{ label }}</button>
+{% elif node.alternatives %}
+  <div class="field">
+    <label for="variant{{ p }}">{{ label or 'Type de valeur' }}</label>
+    <select id="variant{{ p }}" name="variant:{{ p }}">
+      {% for item in node.alternatives %}
+        <option value="{{ loop.index0 }}" {{ 'selected' if loop.index0 == node.index }}>
+          {{ item.title or choice_labels.get(item.type, item.type) or 'Choix ' ~ loop.index }}
+        </option>
+      {% endfor %}
+    </select>
+    <button class="subtle" type="submit" name="editor_action" value="variant:{{ p }}" formnovalidate>Changer le type</button>
+    {{ render(node.branch, label) }}
+  </div>
+{% elif s.type == 'object' %}
+  <fieldset class="section {{ 'root' if not p }}">
+    {% if label %}<legend>{{ label }}</legend>{% endif %}
+    <div class="{{ 'editor-grid' if not p else 'fields' }}">
+      {% for name, child in node.children %}{{ render(child, name) }}{% endfor %}
+    </div>
+  </fieldset>
+{% elif s.checkboxes %}
+  <fieldset class="section checks">
+    <legend>{{ s.title or label }}</legend>
+    {% for item in s['items'].enum %}
+      <label class="check"><input type="checkbox" name="{{ p }}" value="{{ item }}" {{ 'checked' if item in (node.value or []) }}>
+        {{ (s.labels or {}).get(item, item) }}</label>
+    {% endfor %}
+  </fieldset>
+{% elif s.type == 'array' %}
+  <fieldset class="section repeat">
+    <legend>{{ s.title or label }}</legend>
+    {% if not node.children %}<p class="muted small">Aucun élément pour le moment.</p>{% endif %}
+    {% for name, child in node.children %}
+      <div class="repeat-item">
+        <div class="item-bar">
+          <strong>{{ name }}</strong>
+          <div class="actions">
+            {% if not loop.first %}<button class="subtle" type="submit" name="editor_action" value="up:{{ child.path }}" formnovalidate>Remonter</button>{% endif %}
+            <button class="subtle danger" type="submit" name="editor_action" value="remove:{{ child.path }}" formnovalidate>Retirer</button>
+          </div>
+        </div>
+        {{ render(child, '' if child.schema.type == 'object' else label) }}
+      </div>
+    {% endfor %}
+    <button class="subtle" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate>+ {{ s.add_label or 'Ajouter un élément' }}</button>
+  </fieldset>
+{% else %}
+  <div class="field">
+    <label for="field{{ p }}">{{ label }}</label>
+    {% if s.enum is defined or s.type == 'boolean' or s.const is defined %}
+      <select id="field{{ p }}" name="{{ p }}" {% if s.refresh %}data-refresh{% endif %}>
+        {% if s.type == 'boolean' %}
+          <option value="false" {{ 'selected' if not node.value }}>Non</option>
+          <option value="true" {{ 'selected' if node.value }}>Oui</option>
+        {% else %}
+          {% set values = s.enum if s.enum is defined else [s.const] %}
+          <option value="" {{ 'selected' if node.value not in values }}>— Choisir —</option>
+          {% if node.value and node.value not in values %}<option selected>{{ node.value }}</option>{% endif %}
+          {% for item in values %}
+            <option value="{{ item }}" {{ 'selected' if node.value == item }}>{{ (s.labels or {}).get(item, choice_labels.get(item, item)) }}</option>
+          {% endfor %}
+        {% endif %}
+      </select>
+    {% elif s.multiline %}
+      <textarea id="field{{ p }}" name="{{ p }}" rows="3">{{ node.value if node.value is not none else '' }}</textarea>
+    {% else %}
+      <input id="field{{ p }}" name="{{ p }}" type="{{ 'number' if s.type in ('number', 'integer') else ('date' if s.format == 'date' else 'text') }}"
+        {% if s.type == 'number' %}step="any"{% endif %}
+        value="{{ node.value if node.value is not none else '' }}">
+    {% endif %}
+    {% if s.description %}<small>{{ s.description }}</small>{% endif %}
+  </div>
+{% endif %}
+{% if node.optional and node.value is not none %}
+  <button class="subtle" type="submit" name="editor_action" value="remove:{{ p }}" formnovalidate>Ne pas utiliser : {{ label }}</button>
+{% endif %}
+{% endmacro %}

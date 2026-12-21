@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="back" href="{{ url_for('runs.runs') }}">← Exécutions</a>
+<div class="hero"><div><p class="eyebrow">Traçabilité des données</p>
+  <h1>Audit de la source {{ 'gauche' if audit.side == 'left' else 'droite' }}</h1>
+  <p>Comparez les données d’origine, les transformations et le jeu enregistré.</p></div></div>
+{% for silver in audit.audits %}
+  <section class="panel padded"><div class="item-bar"><h2>{{ silver.model_id }} · {{ silver.model_version }}</h2>
+    <span class="badge {{ 'completed' if silver.matches_silver else 'failed' }}">{{ 'Identique au jeu enregistré' if silver.matches_silver else 'Écart détecté' }}</span></div>
+    {% for row in silver.rows %}
+      <details><summary>Ligne {{ row.line }}</summary>
+        <div class="two-col">{% for title, data in [('Avant',row.input),('Après',row.output)] %}
+          <div><h3>{{ title }}</h3><dl>{% for key, value in data.items() %}
+            <dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></div>{% endfor %}</div>
+        {% for transformation in row.transformations %}
+          <ul>{% for operation in transformation.operations %}
+            <li><strong>{{ operation.operation }}</strong> : {{ operation.before }} → {{ operation.after }}
+              {% if operation.parameters %}<dl>{% for name, value in operation.parameters.items() %}
+                <dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
+            </li>
+          {% endfor %}</ul>
+        {% endfor %}
+      </details>
+    {% endfor %}
+  </section>
+{% else %}<section class="panel empty">Cette source n’a pas encore de jeu transformé à auditer.</section>{% endfor %}
+{% endblock %}

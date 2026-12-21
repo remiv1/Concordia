@@ -44,6 +44,7 @@ COPY ./conf /opt/concordia/conf
 COPY ./exc /opt/concordia/exc
 COPY ./functions /opt/concordia/functions
 COPY ./models /opt/concordia/models
+COPY ./personalized /opt/concordia/personalized
 COPY ./repositories /opt/concordia/repositories
 COPY ./security /opt/concordia/security
 COPY ./supervisor /opt/concordia/supervisor
