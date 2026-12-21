@@ -253,6 +253,183 @@ class DatasetTransformer:
                 ) from error
         return cast(Dataset, rows)
 
+    def _selected_transformations(self) -> list[Transformation]:
+        """Sélectionne les transformations du côté demandé."""
+        return [
+            item for item in self.document.transformations if item.source == self.side
+        ]
+
+    def _validate_operations(self, transformations: list[Transformation]) -> None:
+        """Vérifie que toutes les opérations sont enregistrées.
+
+        :param transformations: Liste des transformations à vérifier.
+        :type transformations: list[Transformation]
+
+        :raises TransformationError: Si une opération est inconnue.
+        """
+        for transformation in transformations:
+            for operation in transformation.pipeline:
+                if operation.operation not in MAPPER:
+                    raise TransformationError(
+                        f"Opération inconnue : {operation.operation}."
+                    )
+
+    def _audit_unary(
+        self,
+        row: dict[str, Any],
+        transformation: Transformation,
+        operations: list[dict[str, Any]],
+    ) -> None:
+        """Trace une transformation appliquée à un seul champ.
+
+        :param row: Ligne d'entrée originale.
+        :type row: dict[str, Any]
+        :param transformation: Transformation à appliquer.
+        :type transformation: Transformation
+        :param operations: Liste des opérations appliquées pour audit.
+        :type operations: list[dict[str, Any]]
+
+        :raises TransformationError: Si une opération ou une valeur est invalide.
+        """
+        value = row[transformation.input or ""]
+        for operation in transformation.pipeline:
+            before = value
+            value = self._apply(operation, value, self._parameters(operation))
+            operations.append({
+                "operation": operation.operation,
+                "parameters": operation.parameters,
+                "before": before,
+                "after": value,
+            })
+        row[transformation.output or transformation.input or ""] = value
+
+    def _audit_multiple(
+        self,
+        row: dict[str, Any],
+        transformation: Transformation,
+        operations: list[dict[str, Any]],
+    ) -> None:
+        """Trace une transformation appliquée à plusieurs champs.
+
+        :param row: Ligne d'entrée originale.
+        :type row: dict[str, Any]
+        :param transformation: Transformation à appliquer.
+        :type transformation: Transformation
+        :param operations: Liste des opérations appliquées pour audit.
+        :type operations: list[dict[str, Any]]
+
+        :raises TransformationError: Si une opération ou une valeur est invalide.
+        """
+        values = {name: row[name] for name in transformation.inputs or []}
+        has_output = False
+        for operation in transformation.pipeline:
+            raw_parameters = dict(operation.parameters)
+            names = raw_parameters.pop("values", None)
+            single = operation.model_copy(update={"parameters": raw_parameters})
+            before = dict(values)
+            if names is not None:
+                self._apply_many(single, names, values)
+            else:
+                name = raw_parameters.pop("value", None)
+                if not isinstance(name, str) or name not in values:
+                    raise TransformationError(
+                        "Le paramètre value doit référencer un champ inputs."
+                    )
+                output = self._apply(
+                    single, values[name], self._parameters(single, values)
+                )
+                if transformation.output is not None:
+                    row[transformation.output] = output
+                    values[transformation.output] = output
+                    has_output = True
+            operations.append({
+                "operation": operation.operation,
+                "parameters": operation.parameters,
+                "before": before,
+                "after": dict(values),
+            })
+        if not has_output:
+            raise TransformationError(
+                "La transformation n-aire doit produire une valeur finale."
+            )
+
+    def _audit_row(
+        self,
+        source_row: dict[str, Any],
+        line: int,
+        transformations: list[Transformation],
+    ) -> dict[str, Any]:
+        """Trace toutes les transformations d'une seule ligne.
+
+        :param source_row: Ligne d'entrée originale.
+        :type source_row: dict[str, Any]
+        :param line: Numéro de la ligne dans le jeu.
+        :type line: int
+        :param transformations: Liste des transformations à appliquer.
+        :type transformations: list[Transformation]
+
+        :returns: Dictionnaire contenant la ligne, les transformations et les valeurs finales.
+        :rtype: dict[str, Any]
+
+        :raises TransformationError: Si une opération ou une valeur est invalide.
+        """
+        row = dict(source_row)
+        trace: list[dict[str, Any]] = []
+        for transformation in transformations:
+            operations: list[dict[str, Any]] = []
+            try:
+                if transformation.input is not None:
+                    self._audit_unary(row, transformation, operations)
+                else:
+                    self._audit_multiple(row, transformation, operations)
+            except (
+                KeyError,
+                TypeError,
+                ValueError,
+                ArithmeticError,
+                AttributeError,
+                re.error,
+            ) as error:
+                raise TransformationError(
+                    f"Transformation {self.side}, ligne {line} : {error}"
+                ) from error
+            trace.append({
+                "input": transformation.input or transformation.inputs,
+                "output": transformation.output or transformation.input,
+                "operations": operations,
+            })
+
+        try:
+            output = {key: self._json_value(value) for key, value in row.items()}
+            input_row = {
+                key: self._json_value(value) for key, value in source_row.items()
+            }
+        except TransformationError as error:
+            raise TransformationError(
+                f"Transformation {self.side}, ligne {line} : {error}"
+            ) from error
+        return {
+            "line": line,
+            "input": input_row,
+            "transformations": trace,
+            "output": output,
+        }
+
     def audit(self) -> dict[str, Any]:
-        """Audit des transformations appliquées (non implémenté)."""
-        raise NotImplementedError("La méthode audit doit être implémentée.")
+        """Trace les transformations appliquées à chaque ligne du jeu.
+
+        :returns: Copie du jeu, les opérations appliquées et les valeurs finales.
+        :rtype: dict[str, Any]
+
+        :raises TransformationError: Si une opération ou une valeur est invalide.
+        """
+        transformations = self._selected_transformations()
+        self._validate_operations(transformations)
+        rows = [
+            self._audit_row(source_row, line, transformations)
+            for line, source_row in enumerate(self.dataset, 1)
+        ]
+        return {
+            "side": self.side,
+            "rows": rows,
+        }

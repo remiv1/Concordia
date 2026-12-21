@@ -98,6 +98,71 @@ def status(run_id: Annotated[UUID, typer.Argument(help="Identifiant du run.")]) 
     typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+@run_app.command("ls")
+def list_runs(
+    limit: Annotated[int, typer.Option("--limit", min=1, max=500, help="Nombre de runs.")] = 50,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="Décalage.")] = 0,
+    status_filter: Annotated[
+        str | None,
+        typer.Option("--status", help="Filtre : pending, running, completed ou failed."),
+    ] = None,
+) -> None:
+    """Liste une page de runs."""
+    if status_filter is not None and status_filter not in _STATUSES:
+        exit_with_error("Statut invalide : pending, running, completed ou failed.")
+    query = f"/run?limit={limit}&offset={offset}"
+    if status_filter is not None:
+        query += f"&status={status_filter}"
+    data = _request("GET", query)
+    if (
+        not isinstance(data.get("items"), list)
+        or not isinstance(data.get("total"), int)
+        or not isinstance(data.get("limit"), int)
+        or not isinstance(data.get("offset"), int)
+    ):
+        exit_with_error(_INVALID_RESPONSE)
+    typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+@run_app.command("cancel")
+def cancel(run_id: Annotated[UUID, typer.Argument(help="Identifiant du run.")]) -> None:
+    """Annule un run encore en attente."""
+    data = _request("POST", f"/run/{run_id}/cancel")
+    typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+@run_app.command("retry")
+def retry(run_id: Annotated[UUID, typer.Argument(help="Identifiant du run.")]) -> None:
+    """Relance un run échoué."""
+    data = _request("POST", f"/run/{run_id}/retry")
+    typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+@run_app.command("audit")
+def audit(
+    bronze_id: Annotated[UUID, typer.Argument(help="Identifiant du jeu Bronze.")],
+    output: Annotated[Path | None, typer.Option(help="Nouvelle sortie JSON.")] = None,
+) -> None:
+    """Affiche ou enregistre l'audit des transformations d'un Bronze."""
+    data = _request("GET", f"/run/bronze/{bronze_id}/audit")
+    if (
+        data.get("bronze_id") != str(bronze_id)
+        or not isinstance(data.get("audits"), list)
+    ):
+        exit_with_error(_INVALID_RESPONSE)
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    if output is None:
+        typer.echo(text)
+        return
+    try:
+        with output.open("x", encoding="utf-8") as file:
+            file.write(text + "\n")
+    except FileExistsError:
+        exit_with_error(f"Le fichier existe déjà : {output}")
+    except OSError as error:
+        exit_with_error(f"Impossible d'écrire le fichier : {error}")
+
+
 @run_app.command("results")
 def results(
     run_id: Annotated[UUID, typer.Argument(help="Identifiant du run.")],

@@ -57,6 +57,7 @@ La CLI `concordia` utilise les APIs locales pour :
 - importer des fichiers à gauche et à droite ;
 - créer, consulter, lister, archiver et mettre à jour des modèles ;
 - lancer une exécution, consulter son statut et récupérer ses résultats ;
+- lister, auditer, annuler ou relancer des exécutions ;
 - télécharger un export CSV, JSON ou SQL depuis le service Output.
 
 Les options, exemples et règles détaillées sont décrits dans la [documentation de la CLI](docs/interfaces/cli/10_cli.md).

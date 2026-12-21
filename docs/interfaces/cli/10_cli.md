@@ -83,6 +83,24 @@ concordia run results "$RUN" --output ./result.json
 
 `start` affiche l'UUID du run sans attendre sa fin. Le premier UUID Bronze désigne le côté gauche, le second le côté droit. Le Core fige la dernière version non archivée du modèle par défaut ; `--model-version` permet d'en demander une autre. `status` affiche le JSON du Core, y compris le motif si le statut est `failed`. `results` affiche le JSON détaillé sur stdout ou le copie dans un nouveau fichier sans écrasement. Tant que le statut n'est pas `completed`, la commande signale l'erreur sur stderr et ne crée aucun fichier.
 
+### Lister, auditer, annuler ou relancer des runs
+
+```bash
+concordia run ls
+concordia run ls --status failed --limit 20 --offset 0
+concordia run audit "$LEFT" --output ./audit.json
+concordia run cancel "$RUN"
+concordia run retry "$RUN"
+```
+
+`ls` affiche une page JSON contenant `items`, `total`, `limit` et `offset`. Le filtre `--status` accepte uniquement `pending`, `running`, `completed` ou `failed`.
+
+`audit` rejoue les transformations du modèle associé au jeu Bronze et les compare au jeu Silver enregistré. La trace contient chaque ligne source, les opérations avant/après, la sortie recalculée et l'indicateur `matches_silver`. Sans `--output`, le JSON est affiché sur stdout. Avec `--output`, il est écrit dans un nouveau fichier sans écrasement.
+
+`cancel` annule uniquement un run `pending`. Un run `running`, `completed` ou déjà annulé est refusé avec le statut HTTP 409.
+
+`retry` remet uniquement un run `failed` dans la file avec l'état `pending`. Les anciennes références Silver et les anciens résultats sont supprimés avant le nouvel essai. Un run qui n'est pas échoué est refusé avec le statut HTTP 409.
+
 Par défaut, le Core limite chaque run à 10 000 candidats, paires et groupes compris. L'option `--force` supprime cette limite pour le run demandé, sans désactiver les autres validations. Elle peut entraîner une consommation importante de temps et de mémoire, notamment avec les groupements. Un run déjà en échec doit être relancé avec un nouvel appel à `start`.
 
 Le rapprochement parcourt les lignes gauches dans leur ordre et recherche, pour chacune, le meilleur score parmi les lignes droites non réservées. Un match 1-à-1 confirmé réserve les deux lignes. En cas d'égalité, toutes les meilleures propositions sont ambiguës et ne réservent aucune ligne ; une proposition sous le seuil de match ne réserve pas non plus de ligne. Les groupes configurés sont ensuite évalués sur les lignes non confirmées, et les groupes confirmés concurrents restent ambigus. Le résultat dépend donc de l'ordre des lignes gauches.

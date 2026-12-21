@@ -119,6 +119,72 @@ class RunDetails(_RunReferences):
     error: RunError | None
 
 
+class AuditOperation(BaseModel):
+    """Décrit une opération appliquée pendant une transformation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: str
+    parameters: dict[str, Any]
+    before: JsonScalar | Decimal | dict[str, JsonScalar | Decimal]
+    after: JsonScalar | Decimal | dict[str, JsonScalar | Decimal]
+
+
+class TransformationAudit(BaseModel):
+    """Trace une transformation sur un champ ou plusieurs champs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input: str | list[str]
+    output: str | None
+    operations: list[AuditOperation]
+
+
+class AuditRow(BaseModel):
+    """Trace les transformations d'une ligne de données."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    line: int = Field(gt=0)
+    input: dict[str, JsonScalar]
+    transformations: list[TransformationAudit]
+    output: dict[str, JsonScalar]
+
+
+class SilverAudit(BaseModel):
+    """Relie une trace rejouée à son jeu Silver."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    silver_id: UUID
+    model_id: str
+    model_version: str
+    side: Literal["left", "right"]
+    matches_silver: bool
+    rows: list[AuditRow]
+
+
+class BronzeAudit(BaseModel):
+    """Regroupe les audits des jeux Silver associés à un Bronze."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bronze_id: UUID
+    side: Literal["left", "right"]
+    audits: list[SilverAudit]
+
+
+class RunPage(BaseModel):
+    """Page de runs disponible pour la consultation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RunDetails]
+    total: int = Field(ge=0)
+    limit: int = Field(gt=0)
+    offset: int = Field(ge=0)
+
+
 class RuleEvaluation(BaseModel):
     """Conserve les valeurs et paramètres utilisés pour évaluer une règle."""
 

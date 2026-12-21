@@ -214,6 +214,38 @@ def test_run_rejette_une_reference_inconnue(
         assert RunRepository(session).claim_next() is None
 
 
+def test_liste_annule_et_relance_les_runs_selon_leur_etat(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Liste les runs paginés, annule l'attente et relance uniquement les échecs."""
+    client, factory, payload = queue_api
+    pending = _enqueue(client, payload)
+    failed = _enqueue(client, payload)
+    failed_id = UUID(failed.rsplit("/", 1)[-1])
+    with factory() as session:
+        run = session.get(Run, failed_id)
+        assert run is not None
+        run.fail("test_failure", "Échec simulé.")
+        session.commit()
+
+    page = client.get("/run?limit=1&offset=0&status=pending")
+    assert page.status_code == 200
+    assert page.json()["total"] == 1
+    assert len(page.json()["items"]) == 1
+
+    cancelled = client.post(f"{pending}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "failed"
+    assert cancelled.json()["error"]["code"] == "cancelled"
+    assert client.post(f"{pending}/cancel").status_code == 409
+
+    retried = client.post(f"{failed}/retry")
+    assert retried.status_code == 200
+    assert retried.json()["status"] == "pending"
+    assert retried.json()["error"] is None
+    assert client.post(f"/run/{retried.json()['id']}/retry").status_code == 409
+
+
 def test_run_en_echec_ne_publie_ni_silver_ni_resultat(
     queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
 ) -> None:

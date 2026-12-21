@@ -148,6 +148,57 @@ def test_transformations_respectent_ordre_cote_et_donnees_initiales(
     assert request_data == original
 
 
+def test_audit_trace_ligne_par_ligne(
+    document: ModelDocument,
+    request_data: dict[str, Any],
+) -> None:
+    """Expose les valeurs avant/après pour les opérations appliquées."""
+    audit = DatasetTransformer(
+        request_data["left"]["data"], document, "left"
+    ).audit()
+
+    assert audit["side"] == "left"
+    assert audit["rows"][0]["line"] == 1
+    assert audit["rows"][0]["input"] == {"nom": "  ÉLODIE  "}
+    assert audit["rows"][0]["output"] == {
+        "nom": "  ÉLODIE  ",
+        "normalise": "elodie",
+    }
+    assert audit["rows"][0]["transformations"][0]["operations"][-1]["operation"] == "lower"
+
+
+def test_audit_bronze_compare_avec_silver_et_rejette_un_bronze_absent(
+    run_client: tuple[TestClient, Session],
+) -> None:
+    """Vérifie la cohérence Silver et signale une référence Bronze inconnue."""
+    client, session = run_client
+    bronze = Bronze(
+        side="left",
+        data=[{"nom": "  ÉLODIE  "}],
+        source_sha256="a" * 64,
+    )
+    session.add(bronze)
+    session.flush()
+    silver = Silver(
+        bronze_id=bronze.id,
+        model_id="test-run",
+        model_version="1.0.0",
+        side="left",
+        data=[{"nom": "  ÉLODIE  ", "normalise": "elodie"}],
+    )
+    session.add(silver)
+    session.commit()
+
+    response = client.get(f"/run/bronze/{bronze.id}/audit")
+
+    assert response.status_code == 200
+    audit = response.json()
+    assert audit["bronze_id"] == str(bronze.id)
+    assert audit["audits"][0]["matches_silver"] is True
+    assert audit["audits"][0]["rows"][0]["output"]["normalise"] == "elodie"
+    assert client.get(f"/run/bronze/{uuid4()}/audit").status_code == 404
+
+
 @pytest.mark.parametrize(
     ("data", "side", "message"),
     [

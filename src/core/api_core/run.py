@@ -10,15 +10,18 @@
 """
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from conf.api import SessionDep
 from models.contracts.run import (
+    BronzeAudit,
     RunCreate,
     RunDetails,
+    RunPage,
     RunResults,
     TransformRequest,
     TransformResult,
@@ -29,6 +32,7 @@ from repositories.run import (
     RunPersistenceError,
     RunReferenceError,
     RunRepository,
+    RunStateError,
     RunTransformationError,
 )
 
@@ -44,6 +48,20 @@ def create_run(request: RunCreate, session: SessionDep, response: Response) -> R
         raise HTTPException(status_code=404, detail=str(error)) from error
     response.headers["Location"] = f"/run/{run.id}"
     return RunDetails.model_validate(run)
+
+
+@router.get("")
+def list_runs(
+    session: SessionDep,
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    run_status: Literal["pending", "running", "completed", "failed"] | None = Query(
+        default=None,
+        alias="status",
+    ),
+) -> RunPage:
+    """Retourne une page filtrée des runs."""
+    return RunRepository(session).list_runs(limit, offset, run_status)
 
 
 @router.post("/transform", status_code=status.HTTP_201_CREATED)
@@ -71,6 +89,23 @@ def transform(request: TransformRequest, session: SessionDep) -> TransformResult
                 "message": str(error),
                 "left_bronze_id": str(error.left_id),
                 "right_bronze_id": str(error.right_id),
+            },
+        ) from error
+
+
+@router.get("/bronze/{bronze_id}/audit")
+def audit_bronze(bronze_id: UUID, session: SessionDep) -> BronzeAudit:
+    """Retourne la trace des transformations associées à un jeu Bronze."""
+    try:
+        return BronzeAudit.model_validate(RunRepository(session).audit(bronze_id))
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except RunTransformationError as error:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "transformation_failed",
+                "message": str(error),
             },
         ) from error
 
@@ -107,6 +142,30 @@ def delete_silver(silver_id: UUID, session: SessionDep) -> Response:
             status_code=409, detail="Ce jeu Silver est référencé par un run."
         ) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{run_id}/cancel")
+def cancel_run(run_id: UUID, session: SessionDep) -> RunDetails:
+    """Annule un run qui n'a pas encore commencé."""
+    try:
+        run = RunRepository(session).cancel(run_id)
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except RunStateError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return RunDetails.model_validate(run)
+
+
+@router.post("/{run_id}/retry")
+def retry_run(run_id: UUID, session: SessionDep) -> RunDetails:
+    """Remet un run échoué dans la file."""
+    try:
+        run = RunRepository(session).retry(run_id)
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except RunStateError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return RunDetails.model_validate(run)
 
 
 @router.get("/{run_id}")

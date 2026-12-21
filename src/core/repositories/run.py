@@ -19,7 +19,7 @@ import logging
 from uuid import UUID
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -34,9 +34,11 @@ from models.contracts.model import ModelDocument
 from models.contracts.run import (
     RunCreate,
     RunDecision,
+    RunDetails,
     RunOperation,
     RunResults,
     RunSource,
+    RunPage,
     TransformRequest,
     TransformResult,
     TransformSideResult,
@@ -51,6 +53,10 @@ logger = logging.getLogger(__name__)
 
 class RunReferenceError(ValueError):
     """Une référence du run est introuvable."""
+
+
+class RunStateError(ValueError):
+    """Une transition de cycle de vie du run est interdite."""
 
 
 class RunTransformationError(ValueError):
@@ -130,6 +136,59 @@ class RunRepository:
         run = self.session.get(Run, run_id)
         if run is None:
             raise RunReferenceError("Run introuvable.")
+        return run
+
+    def list_runs(
+        self,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+    ) -> RunPage:
+        """Retourne une page de runs et le nombre total correspondant."""
+        statement = select(Run)
+        count_statement = select(func.count()).select_from(Run)
+        if status is not None:
+            statement = statement.where(Run.status == status)
+            count_statement = count_statement.where(Run.status == status)
+        total = int(self.session.scalar(count_statement) or 0)
+        runs = list(self.session.scalars(
+            statement.order_by(Run.created_at.desc(), Run.id)
+            .offset(offset)
+            .limit(limit)
+        ))
+        return RunPage(
+            items=[RunDetails.model_validate(run) for run in runs],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    def cancel(self, run_id: UUID) -> Run:
+        """Annule uniquement un run encore en attente."""
+        run = self.get(run_id)
+        if run.status != "pending":
+            raise RunStateError(
+                "Seul un run en attente peut être annulé."
+            )
+        run.status = "failed"
+        run.error = {
+            "code": "cancelled",
+            "message": "Le run a été annulé avant son exécution.",
+        }
+        self.session.commit()
+        return run
+
+    def retry(self, run_id: UUID) -> Run:
+        """Remet en attente un run échoué."""
+        run = self.get(run_id)
+        if run.status != "failed":
+            raise RunStateError("Seul un run échoué peut être relancé.")
+        run.status = "pending"
+        run.error = None
+        run.left_silver_id = None
+        run.right_silver_id = None
+        run.results = None
+        self.session.commit()
         return run
 
     def fail_interrupted(self) -> None:
@@ -353,6 +412,44 @@ class RunRepository:
         self.session.flush()
         return left, right
 
-    def audit(self, bronze_id: str) -> dict[str, Any]:
-        """Permet de faire un audit d'un enregistrement Bronze."""
-        raise NotImplementedError("Méthode d'audit non implémentée.")
+    def audit(self, bronze_id: UUID) -> dict[str, Any]:
+        """Trace les transformations des jeux Silver associés à un Bronze.
+
+        :param bronze_id: Identifiant du jeu Bronze à auditer.
+        :type bronze_id: UUID
+        :returns: Métadonnées du Bronze et traces par jeu Silver.
+        :rtype: dict[str, Any]
+        :raises RunReferenceError: Si le Bronze ou son modèle est introuvable.
+        :raises RunTransformationError: Si une transformation ne peut pas être rejouée.
+        """
+        bronze = self.session.get(Bronze, bronze_id)
+        if bronze is None:
+            raise RunReferenceError("Bronze introuvable.")
+
+        silvers = list(self.session.scalars(
+            select(Silver).where(Silver.bronze_id == bronze_id)
+        ))
+        audits: list[dict[str, Any]] = []
+        for silver in silvers:
+            model = self.session.get(ModelVersion, (silver.model_id, silver.model_version))
+            if model is None:
+                raise RunReferenceError("Modèle associé au jeu Silver introuvable.")
+            try:
+                document = ModelDocument.model_validate(model.to_document())
+                audit = DatasetTransformer(bronze.data, document, silver.side).audit()
+            except ValueError as error:
+                raise RunTransformationError(str(error), bronze.id, bronze.id) from error
+            recomputed = [row["output"] for row in audit["rows"]]
+            audits.append({
+                "silver_id": str(silver.id),
+                "model_id": silver.model_id,
+                "model_version": silver.model_version,
+                "side": silver.side,
+                "matches_silver": recomputed == silver.data,
+                "rows": audit["rows"],
+            })
+        return {
+            "bronze_id": str(bronze.id),
+            "side": bronze.side,
+            "audits": audits,
+        }

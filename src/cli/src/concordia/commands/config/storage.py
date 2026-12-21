@@ -62,7 +62,6 @@ def _user_config_request(action: str, config: dict[str, Any] | None = None) -> d
         input=json.dumps({"action": action, "config": config}),
         text=True,
         capture_output=True,
-        check=False,
         env=env,
     )
     if result.returncode:

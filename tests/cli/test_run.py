@@ -101,6 +101,72 @@ def test_run_status_conserve_le_motif_d_echec(request_mock: Mock) -> None:
     assert request_mock.call_args.args == ("GET", f"{BASE_URL}/run/{RUN_ID}")
 
 
+def test_run_ls_affiche_la_page_filtre(request_mock: Mock) -> None:
+    """Liste les runs avec pagination et filtre de statut."""
+    page = {
+        "items": [{"id": RUN_ID, "status": "pending"}],
+        "total": 1,
+        "limit": 10,
+        "offset": 5,
+    }
+    _respond(request_mock, 200, page)
+
+    result = runner.invoke(app, [
+        "run", "ls", "--limit", "10", "--offset", "5", "--status", "pending",
+    ])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == page
+    assert request_mock.call_args.args == (
+        "GET", f"{BASE_URL}/run?limit=10&offset=5&status=pending",
+    )
+
+
+@pytest.mark.parametrize(("command", "endpoint"), [
+    ("cancel", "cancel"),
+    ("retry", "retry"),
+])
+def test_run_actions_retorquent_le_statut(
+    request_mock: Mock, command: str, endpoint: str,
+) -> None:
+    """Annule ou relance un run via sa route dédiée."""
+    data = {"id": RUN_ID, "status": "failed", "error": None}
+    _respond(request_mock, 200, data)
+
+    result = runner.invoke(app, ["run", command, RUN_ID])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["id"] == RUN_ID
+    assert request_mock.call_args.args == ("POST", f"{BASE_URL}/run/{RUN_ID}/{endpoint}")
+
+
+@pytest.mark.parametrize("export", [False, True])
+def test_run_audit_affiche_ou_enregistre_le_json(
+    request_mock: Mock, tmp_path: Path, export: bool,
+) -> None:
+    """Affiche ou écrit l'audit d'un jeu Bronze."""
+    audit: dict[str, object] = {
+        "bronze_id": LEFT_ID,
+        "side": "left",
+        "audits": [{"silver_id": RUN_ID, "matches_silver": True, "rows": []}],
+    }
+    _respond(request_mock, 200, audit)
+    target = tmp_path / "audit.json"
+    options = ["--output", str(target)] if export else []
+
+    result = runner.invoke(app, ["run", "audit", LEFT_ID, *options])
+
+    assert result.exit_code == 0, result.output
+    assert request_mock.call_args.args == (
+        "GET", f"{BASE_URL}/run/bronze/{LEFT_ID}/audit",
+    )
+    if export:
+        assert result.stdout == ""
+        assert json.loads(target.read_text(encoding="utf-8")) == audit
+    else:
+        assert json.loads(result.stdout) == audit
+
+
 @pytest.mark.parametrize("export", [False, True])
 def test_run_results_conserve_le_json(
     request_mock: Mock, tmp_path: Path, export: bool
