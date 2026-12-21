@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from itertools import combinations
 from math import comb
@@ -35,12 +36,16 @@ from functions.rules import (
 )
 from functions.transformation.general import CAST_TYPES
 from functions.validate_model import ModelValidator
-from models.contracts.model import DecisionPolicy, ModelDocument, PolicyRule, Rule, Transformation
-from models.contracts.run import JsonDataset, JsonScalar
+from models.contracts.model import (
+    DecisionPolicy, ModelDocument, PolicyRule, Rule, Thresholds, Transformation,
+)
+from models.contracts.run import JsonDataset, JsonScalar, RuleEvaluation, ScoreStep
 
 type RuleResult = Literal["passed", "failed", "not_evaluable"]
 type Value = JsonScalar | Decimal
 type CandidateSize = tuple[int, int]
+
+DEFAULT_MAX_CANDIDATES = 10_000
 
 
 class ReconciliationError(ValueError):
@@ -52,16 +57,22 @@ class CandidateLimitError(ReconciliationError):
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateDecision:
+class CandidateDecision: # pylint: disable=R0902
     """Décision et éléments d'explication, avec des numéros de ligne à partir de 1."""
 
     left: tuple[int, ...]
     right: tuple[int, ...]
     score: Decimal
-    status: Literal["match", "ambiguous"]
-    reason: Literal["threshold_reached", "below_match_threshold", "overlap"]
+    status: Literal["match", "ambiguous", "below_threshold"]
+    reason: Literal[
+        "threshold_reached", "below_match_threshold", "overlap", "equal_score",
+        "below_ambiguous_threshold",
+    ]
     rule_results: dict[str, RuleResult]
     missing_fields: dict[str, tuple[str, ...]]
+    thresholds: Thresholds
+    rule_details: dict[str, RuleEvaluation]
+    score_details: list[ScoreStep]
 
 
 class Reconciler:
@@ -90,27 +101,113 @@ class Reconciler:
         self._left_numeric = self._numeric_fields("left")
         self._right_numeric = self._numeric_fields("right")
 
-    def run(self, *, max_candidates: int = 10_000) -> list[CandidateDecision]:
+    def run(
+        self,
+        *,
+        max_candidates: int | None = DEFAULT_MAX_CANDIDATES,
+    ) -> list[CandidateDecision]:
         """Évalue les paires et groupes autorisés, puis signale les conflits.
 
-        :param max_candidates: Limite du nombre total de candidats avant évaluation.
-        :type max_candidates: int
+        :param max_candidates: Limite de candidats, ou None pour la désactiver.
+        :type max_candidates: int | None
         :returns: Candidats confirmés ou ambigus, avec scores et règles évaluées.
         :rtype: list[CandidateDecision]
         :raises CandidateLimitError: Si la limite est dépassée.
         :raises ReconciliationError: Si la configuration ou une valeur est invalide.
         """
         self.validate(max_candidates=max_candidates)
-        return self._reject_overlaps(list(self._evaluate_candidates()))
+        return self._run()[0]
 
-    def validate(self, *, max_candidates: int = 10_000) -> None:
+    def run_with_diagnostics(
+        self, *, max_candidates: int | None = DEFAULT_MAX_CANDIDATES
+    ) -> tuple[list[CandidateDecision], list[CandidateDecision]]:
+        """Rapproche les lignes et conserve les meilleurs candidats sous le seuil.
+
+        :param max_candidates: Limite de candidats, ou None pour la désactiver.
+        :type max_candidates: int | None
+
+        :returns: Décisions et meilleurs candidats sous le seuil d'ambiguïté.
+        :rtype: tuple[list[CandidateDecision], list[CandidateDecision]]
+
+        :raises ReconciliationError: Si la limite ou la configuration est invalide.
+        """
+        self.validate(max_candidates=max_candidates)
+        return self._run()
+
+    def _run(self) -> tuple[list[CandidateDecision], list[CandidateDecision]]:
+        """Sélectionne les décisions et les diagnostics sans modifier les jeux.
+        
+        :returns: Tuple contenant les décisions et les meilleurs candidats sous le seuil.
+        :rtype: tuple[list[CandidateDecision], list[CandidateDecision]]
+        """
+        decisions: list[CandidateDecision] = []
+        below_threshold: list[CandidateDecision] = []
+        matched_left: set[int] = set()
+        matched_right: set[int] = set()
+        for left_line in range(1, len(self._left) + 1):
+            best = self._best_candidates(left_line, matched_right)
+            if best and best[0].status == "below_threshold":
+                below_threshold.extend(best)
+            elif len(best) > 1:
+                decisions.extend(
+                    replace(candidate, status="ambiguous", reason="equal_score")
+                    for candidate in best
+                )
+            elif best:
+                candidate = best[0]
+                decisions.append(candidate)
+                if candidate.status == "match":
+                    matched_left.add(left_line)
+                    matched_right.add(candidate.right[0])
+
+        left_rows = [line for line in range(1, len(self._left) + 1) if line not in matched_left]
+        right_rows = [line for line in range(1, len(self._right) + 1) if line not in matched_right]
+        decisions.extend(
+            self._reject_overlaps(list(self._evaluate_candidates(left_rows, right_rows)))
+        )
+        return decisions, below_threshold
+
+    def _best_candidates(
+        self,
+        left_line: int,
+        matched_right: set[int],
+    ) -> list[CandidateDecision]:
+        """Recherche les meilleurs candidats disponibles pour une ligne gauche.
+        
+        :param left_line: Ligne gauche pour laquelle rechercher les candidats.
+        :type left_line: int
+        :param matched_right: Ensemble des lignes droites déjà appariées.
+        :type matched_right: set[int]
+
+        :returns: Liste des meilleurs candidats pour la ligne gauche.
+        :rtype: list[CandidateDecision]
+        """
+        best: list[CandidateDecision] = []
+        for right_line in range(1, len(self._right) + 1):
+            if right_line in matched_right:
+                continue
+            candidate = self._evaluate(
+                self._document.decision_policy, (left_line,), (right_line,)
+            )
+            if not best or candidate.score > best[0].score:
+                best = [candidate]
+            elif candidate.score == best[0].score:
+                best.append(candidate)
+        return best
+
+    def validate(
+        self,
+        *,
+        max_candidates: int | None = DEFAULT_MAX_CANDIDATES,
+    ) -> None:
         """Vérifie le budget et les politiques sans évaluer les candidats.
 
-        :param max_candidates: Nombre maximal de candidats autorisés.
-        :type max_candidates: int
+        :param max_candidates: Nombre maximal de candidats, ou None sans limite.
+        :type max_candidates: int | None
         :raises ReconciliationError: Si la limite ou une politique est invalide.
         """
-        self._check_budget(max_candidates)
+        if max_candidates is not None:
+            self._check_budget(max_candidates)
         self._validate_policy(self._document.decision_policy)
         if self._document.grouping is not None:
             self._validate_policy(self._document.grouping.decision_policy)
@@ -160,25 +257,31 @@ class Reconciler:
             if total > limit:
                 raise CandidateLimitError(f"Limite de {limit} candidats dépassée.")
 
-    def _evaluate_candidates(self) -> Iterator[CandidateDecision]:
-        """Évalue les candidats de chaque taille autorisée.
+    def _evaluate_candidates(
+        self,
+        left_rows: list[int],
+        right_rows: list[int],
+    ) -> Iterator[CandidateDecision]:
+        """Évalue les groupes autorisés sur les lignes non confirmées.
 
-        :returns: Décisions dont le score atteint le seuil d'ambiguïté.
+        :param left_rows: Indices des lignes non confirmées du côté gauche.
+        :type left_rows: list[int]
+        :param right_rows: Indices des lignes non confirmées du côté droit.
+        :type right_rows: list[int]
+
+        :returns: Itérateur sur les décisions candidates évaluées.
         :rtype: Iterator[CandidateDecision]
         """
-        left_rows = range(1, len(self._left) + 1)
-        right_rows = range(1, len(self._right) + 1)
         grouping = self._document.grouping
+        if grouping is None:
+            return
         for left_size, right_size in self._sizes():
-            policy = (
-                grouping.decision_policy
-                if grouping is not None and (left_size > 1 or right_size > 1)
-                else self._document.decision_policy
-            )
+            if left_size == 1 and right_size == 1:
+                continue
             for left_lines in combinations(left_rows, left_size):
                 for right_lines in combinations(right_rows, right_size):
-                    result = self._evaluate(policy, left_lines, right_lines)
-                    if result is not None:
+                    result = self._evaluate(grouping.decision_policy, left_lines, right_lines)
+                    if result.status != "below_threshold":
                         yield result
 
     @staticmethod
@@ -231,8 +334,11 @@ class Reconciler:
                 checked.add(name)
 
     def _evaluate(
-        self, policy: DecisionPolicy, left: tuple[int, ...], right: tuple[int, ...]
-    ) -> CandidateDecision | None:
+        self,
+        policy: DecisionPolicy,
+        left: tuple[int, ...],
+        right: tuple[int, ...]
+    ) -> CandidateDecision:
         """Évalue une combinaison de lignes avec la politique indiquée.
 
         :param policy: Politique de décision applicable au candidat.
@@ -242,55 +348,119 @@ class Reconciler:
         :param right: Numéros des lignes du jeu droit, à partir de 1.
         :type right: tuple[int, ...]
 
-        :returns: Décision si le score atteint un seuil, sinon ``None``.
-        :rtype: CandidateDecision | None
+        :returns: Décision et détails de l'évaluation.
+        :rtype: CandidateDecision
 
         :raises ReconciliationError: Si les seuils ou les valeurs évaluées sont invalides.
         """
         thresholds = policy.thresholds
         if thresholds is None:
             raise ReconciliationError("Seuils de décision absents.")
-        score, results, missing_fields = self._score(policy, left, right)
+        score, results, missing_fields, rule_details, score_details = self._score(
+            policy, left, right
+        )
         if score >= self._decimal(thresholds.match):
             return CandidateDecision(
-                left, right, score, "match", "threshold_reached", results, missing_fields
+                left, right, score, "match", "threshold_reached", results, missing_fields,
+                thresholds, rule_details, score_details,
             )
         if score >= self._decimal(thresholds.ambiguous):
             return CandidateDecision(
-                left, right, score, "ambiguous", "below_match_threshold", results, missing_fields
+                left, right, score, "ambiguous", "below_match_threshold", results, missing_fields,
+                thresholds, rule_details, score_details,
             )
-        return None
+        return CandidateDecision(
+            left, right, score, "below_threshold", "below_ambiguous_threshold",
+            results, missing_fields, thresholds, rule_details, score_details,
+        )
 
     def _score(
         self, policy: DecisionPolicy, left: tuple[int, ...], right: tuple[int, ...]
-    ) -> tuple[Decimal, dict[str, RuleResult], dict[str, tuple[str, ...]]]:
-        """Calcule le score pondéré et conserve les résultats des règles.
+    ) -> tuple[
+        Decimal, dict[str, RuleResult], dict[str, tuple[str, ...]],
+        dict[str, RuleEvaluation], list[ScoreStep],
+    ]:
+        """Calcule le score et conserve les détails des règles et des étapes.
 
-        :param policy: Politique contenant les étapes de scoring.
+        :param policy: Politique de décision contenant les règles et leur logique.
         :type policy: DecisionPolicy
-        :param left: Lignes du jeu gauche, numérotées à partir de 1.
+        :param left: Numéros des lignes du jeu gauche, à partir de 1.
         :type left: tuple[int, ...]
-        :param right: Lignes du jeu droit, numérotées à partir de 1.
+        :param right: Numéros des lignes du jeu droit, à partir de 1.
         :type right: tuple[int, ...]
 
-        :returns: Score, résultats par règle et champs absents.
-        :rtype: tuple[Decimal, dict[str, RuleResult], dict[str, tuple[str, ...]]]
+        :returns: Score total, résultats des règles, champs manquants, détails des règles et étapes.
+        :rtype: tuple[
+            Decimal, dict[str, RuleResult], dict[str, tuple[str, ...]],
+            dict[str, RuleEvaluation], list[ScoreStep],
+        ]
         """
         score = Decimal(0)
-        results: dict[str, RuleResult] = {}
         missing_fields: dict[str, tuple[str, ...]] = {}
+        rule_details: dict[str, RuleEvaluation] = {}
+        score_details: list[ScoreStep] = []
+        stopped = False
         for step in policy.rules:
-            names = self._rule_names(step)
-            for name in names:
-                if name not in results:
-                    results[name], missing = self._rule(name, left, right)
-                    if missing:
-                        missing_fields[name] = missing
-            if self._condition_met(step.logic, names, results):
-                score += self._decimal(step.weight)
-                if step.stop:
-                    break
-        return score, results, missing_fields
+            if stopped:
+                score_details.append(ScoreStep(
+                    rules=self._rule_names(step), logic=step.logic,
+                    weight=self._decimal(step.weight), contribution=Decimal(0),
+                    evaluated=False, condition_met=None, stop=step.stop,
+                ))
+                continue
+            result = self._score_step(step, left, right, rule_details, missing_fields)
+            score += result.contribution
+            score_details.append(result)
+            if result.condition_met and step.stop:
+                stopped = True
+        results: dict[str, RuleResult] = {
+            name: detail.result for name, detail in rule_details.items()
+        }
+        return score, results, missing_fields, rule_details, score_details
+
+    def _score_step(
+        self,
+        step: PolicyRule,
+        left: tuple[int, ...],
+        right: tuple[int, ...],
+        rule_details: dict[str, RuleEvaluation],
+        missing_fields: dict[str, tuple[str, ...]],
+    ) -> ScoreStep:
+        """Évalue une étape en réutilisant les résultats des règles déjà calculées.
+
+        :param step: Étape de politique à évaluer.
+        :type step: PolicyRule
+        :param left: Numéros des lignes du jeu gauche, à partir de 1.
+        :type left: tuple[int, ...]
+        :param right: Numéros des lignes du jeu droit, à partir de 1.
+        :type right: tuple[int, ...]
+        :param rule_details: Détails des règles déjà évaluées.
+        :type rule_details: dict[str, RuleEvaluation]
+        :param missing_fields: Champs manquants déjà identifiés.
+        :type missing_fields: dict[str, tuple[str, ...]]
+
+        :returns: Détails de l'étape évaluée.
+        :rtype: ScoreStep
+        """
+        names = self._rule_names(step)
+        weight = self._decimal(step.weight)
+        for name in names:
+            if name not in rule_details:
+                detail, missing = self._rule(name, left, right)
+                rule_details[name] = detail
+                if missing:
+                    missing_fields[name] = missing
+        results: dict[str, RuleResult] = {name: rule_details[name].result for name in names}
+        condition_met = self._condition_met(step.logic, names, results)
+        contribution = weight if condition_met else Decimal(0)
+        if step.rule is not None and not condition_met:
+            detail = rule_details[step.rule]
+            if detail.operation == "string_similarity" and detail.similarity is not None:
+                contribution = weight * self._decimal(detail.similarity)
+        return ScoreStep(
+            rules=names, logic=step.logic, weight=weight, contribution=contribution,
+            evaluated=True, condition_met=condition_met, stop=step.stop,
+        )
 
     @staticmethod
     def _rule_names(step: PolicyRule) -> list[str]:
@@ -331,20 +501,18 @@ class Reconciler:
 
     def _rule(
         self, name: str, left: tuple[int, ...], right: tuple[int, ...]
-    ) -> tuple[RuleResult, tuple[str, ...]]:
-        """Évalue une règle pour une combinaison de lignes.
-
-        :param name: Identifiant de la règle à exécuter.
+    ) -> tuple[RuleEvaluation, tuple[str, ...]]:
+        """Évalue une règle et conserve ses valeurs ainsi que les champs manquants.
+        
+        :param name: Nom de la règle à évaluer.
         :type name: str
-        :param left: Lignes du jeu gauche.
+        :param left: Indices des champs du côté gauche.
         :type left: tuple[int, ...]
-        :param right: Lignes du jeu droit.
+        :param right: Indices des champs du côté droit.
         :type right: tuple[int, ...]
 
-        :returns: Résultat de la règle et noms des champs manquants.
-        :rtype: tuple[RuleResult, tuple[str, ...]]
-
-        :raises ReconciliationError: Si une valeur ou une opération est invalide.
+        :returns: Résultat de l'évaluation de la règle et champs manquants.
+        :rtype: tuple[RuleEvaluation, tuple[str, ...]]
         """
         rule = self._rules[name]
         mapping = self._mappings[rule.mapping]
@@ -360,28 +528,60 @@ class Reconciler:
                     (lval, f"left.{mapping.left}"), (rval, f"right.{mapping.right}")
                 ) if value is None
             )
-            if missing:
-                return "not_evaluable", missing
-            return ("passed" if self._apply_rule(rule, lval, rval) else "failed"), ()
+            similarity: float | None = None
+            result: RuleResult = "not_evaluable"
+            if not missing:
+                passed, similarity = self._apply_rule(rule, lval, rval)
+                result = "passed" if passed else "failed"
+            return RuleEvaluation(
+                result=result, operation=rule.operation, mapping=rule.mapping,
+                left_field=mapping.left, right_field=mapping.right, left_value=lval,
+                right_value=rval, parameters=rule.parameters, similarity=similarity,
+                measurements=self._measurements(rule, lval, rval) if not missing else {},
+            ), missing
         except (ValueError, TypeError, ArithmeticError, re.error) as error:
             raise ReconciliationError(
                 f"Règle {name}, lignes gauche {left}, droite {right} : {error}"
             ) from error
 
-    def _apply_rule(self, rule: Rule, left: Value, right: Value) -> bool:
-        """Applique une règle métier aux deux valeurs extraites.
+    def _measurements(self, rule: Rule, left: Value, right: Value) -> dict[str, Decimal | float]:
+        """Conserve les écarts utilisés par les règles de tolérance.
 
-        :param rule: Règle à exécuter.
+        :param rule: Règle appliquée.
         :type rule: Rule
         :param left: Valeur du côté gauche.
         :type left: Value
         :param right: Valeur du côté droit.
         :type right: Value
 
-        :returns: Résultat booléen de la règle.
-        :rtype: bool
+        :returns: Dictionnaire des mesures calculées.
+        :rtype: dict[str, Decimal | float]
+        """
+        if rule.operation == "numeric_tolerance":
+            right_number = self._decimal(right)
+            difference = abs(self._decimal(left) - right_number)
+            measurements: dict[str, Decimal | float] = {"absolute_difference": difference}
+            tolerance_type = rule.parameters.get("type", rule.parameters.get("type_"))
+            if tolerance_type == "RELATIVE" and right_number != 0:
+                measurements["relative_difference"] = float(difference) / float(abs(right_number))
+            return measurements
+        if rule.operation == "date_tolerance" and isinstance(left, str) and isinstance(right, str):
+            difference = datetime.fromisoformat(left) - datetime.fromisoformat(right)
+            return {"absolute_difference_seconds": abs(difference.total_seconds())}
+        return {}
 
-        :raises ReconciliationError: Si le résultat de la règle n'est pas booléen.
+    def _apply_rule(self, rule: Rule, left: Value, right: Value) -> tuple[bool, float | None]:
+        """Applique une règle et retourne son résultat et sa similarité éventuelle.
+        
+        :param rule: Règle à appliquer.
+        :type rule: Rule
+        :param left: Valeur du côté gauche.
+        :type left: Value
+        :param right: Valeur du côté droit.
+        :type right: Value
+
+        :returns: Tuple contenant le résultat de la règle et la similarité éventuelle.
+        :rtype: tuple[bool, float | None]
         """
         parameters = dict(rule.parameters)
         if rule.operation == "numeric_tolerance":
@@ -395,11 +595,13 @@ class Reconciler:
                     float(tolerance) if parameters.get("type_") == "RELATIVE" else tolerance
                 )
         instance = self._rule_instance(rule.operation, left, right)
+        if rule.operation == "string_similarity" and isinstance(instance, Stringal):
+            return instance.evaluate_similarity(**parameters)
         method = getattr(instance, MAPPER[rule.operation].__name__)
         result: object = method(**parameters)
         if not isinstance(result, bool):
             raise ReconciliationError("La règle doit retourner un booléen.")
-        return result
+        return result, None
 
     def _rule_instance(
         self, operation: str, left: Value, right: Value
@@ -548,7 +750,24 @@ class Reconciler:
 
 
 def reconcile(
-    document: ModelDocument, left: JsonDataset, right: JsonDataset, *, max_candidates: int = 10_000
+    document: ModelDocument,
+    left: JsonDataset,
+    right: JsonDataset,
+    *,
+    max_candidates: int | None = DEFAULT_MAX_CANDIDATES,
 ) -> list[CandidateDecision]:
-    """Rapproche deux jeux Silver selon le modèle et la limite indiqués."""
+    """Rapproche deux jeux Silver selon le modèle et la limite indiqués.
+    
+    :param document: Modèle de rapprochement à utiliser.
+    :type document: ModelDocument
+    :param left: Jeu de données côté gauche.
+    :type left: JsonDataset
+    :param right: Jeu de données côté droit.
+    :type right: JsonDataset
+    :param max_candidates: Nombre maximum de candidats à retourner.
+    :type max_candidates: int | None
+
+    :returns: Liste des décisions de rapprochement.
+    :rtype: list[CandidateDecision]
+    """
     return Reconciler(document, left, right).run(max_candidates=max_candidates)

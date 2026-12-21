@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -26,6 +26,8 @@ from pydantic import (
     StrictStr,
     model_validator,
 )
+
+from .model import Thresholds
 
 
 type JsonScalar = StrictStr | StrictInt | StrictFloat | StrictBool | None
@@ -93,6 +95,7 @@ class RunCreate(_RunReferences):
     """Identifie le modèle et les sources Bronze ; la version est facultative."""
 
     model_version: str | None = None
+    force: StrictBool = False
 
 
 class RunError(BaseModel):
@@ -116,6 +119,40 @@ class RunDetails(_RunReferences):
     error: RunError | None
 
 
+class RuleEvaluation(BaseModel):
+    """Conserve les valeurs et paramètres utilisés pour évaluer une règle."""
+
+    result: Literal["passed", "failed", "not_evaluable"]
+    operation: str
+    mapping: str
+    left_field: str
+    right_field: str
+    left_value: JsonScalar | Decimal = None
+    right_value: JsonScalar | Decimal = None
+    parameters: dict[str, Any]
+    similarity: float | None = None
+    measurements: dict[str, Decimal | float] = Field(default_factory=dict)
+
+
+class ScoreStep(BaseModel):
+    """Décrit la contribution d'une étape de la politique."""
+
+    rules: list[str]
+    logic: Literal["and", "or", "xor"] | None
+    weight: Decimal
+    contribution: Decimal
+    evaluated: bool
+    condition_met: bool | None
+    stop: bool
+
+
+class RunOperation(BaseModel):
+    """Associe une ligne d'origine à son numéro dans le jeu importé."""
+
+    line: int
+    data: dict[str, JsonScalar]
+
+
 class RunDecision(BaseModel):
     """Décrit le résultat et l'explication d'un candidat retenu."""
 
@@ -124,10 +161,18 @@ class RunDecision(BaseModel):
     left: tuple[int, ...]
     right: tuple[int, ...]
     score: Decimal
-    status: Literal["match", "ambiguous"]
-    reason: Literal["threshold_reached", "below_match_threshold", "overlap"]
+    status: Literal["match", "ambiguous", "below_threshold"]
+    reason: Literal[
+        "threshold_reached", "below_match_threshold", "overlap", "equal_score",
+        "below_ambiguous_threshold",
+    ]
     rule_results: dict[str, Literal["passed", "failed", "not_evaluable"]]
     missing_fields: dict[str, tuple[str, ...]]
+    thresholds: Thresholds | None = None
+    rule_details: dict[str, RuleEvaluation] | None = None
+    score_details: list[ScoreStep] | None = None
+    left_operations: list[RunOperation] | None = None
+    right_operations: list[RunOperation] | None = None
 
 
 class RunResults(BaseModel):
@@ -136,3 +181,6 @@ class RunResults(BaseModel):
     decisions: list[RunDecision]
     matches: int
     ambiguous: int
+    unmatched_left: list[RunOperation] | None = None
+    unmatched_right: list[RunOperation] | None = None
+    below_threshold: list[RunDecision] | None = None

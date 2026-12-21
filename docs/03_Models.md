@@ -1,5 +1,7 @@
 # Modèles Concordia
 
+[Retour au README — Fonctionnalités disponibles](../README.md#fonctionnalites-disponibles)
+
 Les modèles sont au centre du projet `Concordia`. C'est donc un pivot central du projet. Le modèle peut être créé par l'API, via la [CLI](./interfaces/cli/10_cli.md) ou la [GUI](./interfaces/gui/20_gui.md).
 
 Via la GUI, c'est la responsabilité de `Concordia-GUI` de fournir une donnée construite suivant le modèle contractuel attendu par l'API.

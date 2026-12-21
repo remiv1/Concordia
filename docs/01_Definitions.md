@@ -1,5 +1,7 @@
 # Définitions
 
+[Retour au README — Documentation](../README.md#documentation)
+
 ## Persistance
 
 La persistance de données doit se faire par étape. Le MVP doit être fonctionnel sans sur-ingénierie. Je définie donc trois niveaux de persistance correspondant aux différentes phases de développement : MVP, V1 et SaaS.

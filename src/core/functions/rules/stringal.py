@@ -66,6 +66,23 @@ class Stringal:
 
         :raises ValueError: Si le seuil ou l'algorithme n'est pas pris en charge.
         """
+        return self.evaluate_similarity(threshold=threshold, algorithm=algorithm)[0]
+
+    def evaluate_similarity(
+        self, *, threshold: float, algorithm: str = "levenshtein"
+    ) -> tuple[bool, float]:
+        """Calcule la similarité et vérifie son seuil inclusif.
+
+        :param threshold: Seuil compris entre 0 et 1.
+        :type threshold: float
+        :param algorithm: Algorithme de similarité.
+        :type algorithm: str
+
+        :returns: Résultat du critère et similarité mesurée entre 0 et 1.
+        :rtype: tuple[bool, float]
+
+        :raises ValueError: Si le seuil ou l'algorithme n'est pas pris en charge.
+        """
         if not 0 <= threshold <= 1:
             raise ValueError("Le seuil de similarité doit être compris entre 0 et 1.")
         if algorithm != "levenshtein":
@@ -77,7 +94,7 @@ class Stringal:
         else:
             distance = _levenshtein_distance(self.left, self.right)
             similarity = 1 - distance / longest_length
-        return similarity >= threshold
+        return similarity >= threshold, similarity
 
     def regex_match(
         self,

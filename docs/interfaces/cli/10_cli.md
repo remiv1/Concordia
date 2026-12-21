@@ -1,5 +1,7 @@
 # Client Line Interface (CLI)
 
+[Retour au README — Démarrage rapide](../../../README.md#demarrage-rapide)
+
 L'interface CLI sera développée comme un composant à part. Cependant pour la structuration du projet, les contours seront écrits en amont de l'API. Cependant, la CLI ne sera qu'un client des API et interagira avec elles pour effectuer les différentes opérations prévues par le projet.
 
 ## Contours des fonctionnalités de la CLI
@@ -40,11 +42,9 @@ concordia [--help|--version/-v]
     │         └── set <path/to/file.conf> [--dry-run]
     │
     ├── ports
-    │    ├── input
-    │    │    ├── left <path/to/file.format> [--xlsx|--csv|--json]
-    │    │    └── right <path/to/file.format> [--xlsx|--csv|--json]
-    │    │
-    │    └── output <path/to/file.format> --timeout <seconds> [--port <listening_port>]
+    │    └── input
+    │         ├── left <path/to/file.format> [--xlsx|--csv|--json]
+    │         └── right <path/to/file.format> [--xlsx|--csv|--json]
     │
     ├── model
     │    ├── template <output/path/> [--json|--yaml]
@@ -55,12 +55,15 @@ concordia [--help|--version/-v]
     │    └── update <input/path/file.format> [--validate] [--dry-run]
     │
     └── run
-         ├── start <model_id> <uuid_gauche,uuid_droit> [--model-version <version>]
+         ├── start <model_id> <uuid_gauche,uuid_droit> [--model-version <version>] [--force]
          ├── status <run_uuid>
-         └── results <run_uuid> [--output <fichier.json> | <listening_port>]
+         ├── results <run_uuid> [--output <fichier.json>]
+         └── export <run_uuid> (--csv|--json|--sql) --output <fichier> [--force]
 ```
 
 La commande `concordia config cli erase` restaure les valeurs par défaut de la configuration et supprime les tokens du trousseau utilisateur. Elle demande une confirmation, sauf avec `--yes`. Les ports configurables doivent être compris entre 1 et 65535 ; seules les options fournies sont modifiées.
+
+Sous Linux et macOS, les commandes de configuration automatiquement relancées avec élévation accèdent à la configuration de l'utilisateur à l'origine de la commande, comme les autres commandes CLI. Le répertoire `XDG_CONFIG_HOME` éventuel est conservé. Une ancienne configuration enregistrée dans le compte administrateur n'est pas importée automatiquement ; les paramètres souhaités doivent être saisis à nouveau.
 
 Les résultats sont affichés sur la sortie standard et les erreurs sur la sortie d'erreur. Les sorties JSON restent exploitables par les scripts ; les identifiants et les chemins retournés seuls ne sont pas décorés.
 
@@ -78,11 +81,39 @@ concordia run results "$RUN"
 concordia run results "$RUN" --output ./result.json
 ```
 
-`start` affiche l'UUID du run sans attendre sa fin. Le premier UUID Bronze désigne le côté gauche, le second le côté droit. Le Core fige la dernière version non archivée du modèle par défaut ; `--model-version` permet d'en demander une autre. `status` affiche le JSON du Core, y compris le motif si le statut est `failed`. `results` affiche le JSON sur stdout ou le copie dans un nouveau fichier sans écrasement. Tant que le statut n'est pas `completed`, la commande signale l'erreur sur stderr et ne crée aucun fichier. L'export CSV n'est pas pris en charge par ces commandes.
+`start` affiche l'UUID du run sans attendre sa fin. Le premier UUID Bronze désigne le côté gauche, le second le côté droit. Le Core fige la dernière version non archivée du modèle par défaut ; `--model-version` permet d'en demander une autre. `status` affiche le JSON du Core, y compris le motif si le statut est `failed`. `results` affiche le JSON détaillé sur stdout ou le copie dans un nouveau fichier sans écrasement. Tant que le statut n'est pas `completed`, la commande signale l'erreur sur stderr et ne crée aucun fichier.
+
+Par défaut, le Core limite chaque run à 10 000 candidats, paires et groupes compris. L'option `--force` supprime cette limite pour le run demandé, sans désactiver les autres validations. Elle peut entraîner une consommation importante de temps et de mémoire, notamment avec les groupements. Un run déjà en échec doit être relancé avec un nouvel appel à `start`.
+
+Le rapprochement parcourt les lignes gauches dans leur ordre et recherche, pour chacune, le meilleur score parmi les lignes droites non réservées. Un match 1-à-1 confirmé réserve les deux lignes. En cas d'égalité, toutes les meilleures propositions sont ambiguës et ne réservent aucune ligne ; une proposition sous le seuil de match ne réserve pas non plus de ligne. Les groupes configurés sont ensuite évalués sur les lignes non confirmées, et les groupes confirmés concurrents restent ambigus. Le résultat dépend donc de l'ordre des lignes gauches.
+
+Chaque décision contient les numéros de ligne, les opérations source, les seuils de décision, les règles évaluées, leurs valeurs comparées et paramètres, ainsi que les contributions au score. Les étapes non exécutées après un `stop` sont signalées sans être évaluées. La similarité mesurée et les écarts des règles de tolérance sont également conservés lorsqu'ils sont disponibles. `unmatched_left` et `unmatched_right` regroupent les opérations sans match confirmé, y compris celles faisant l'objet de propositions ambiguës. Les anciens résultats restent consultables ; les nouveaux détails y sont absents ou nuls.
+
+Pour chaque ligne gauche dont le meilleur candidat disponible reste sous le seuil d'ambiguïté, `below_threshold` contient ce candidat ou tous les meilleurs candidats ex æquo avec leurs diagnostics. Ces candidats ne réservent aucune ligne et ne sont pas comptés parmi les matchs ou les propositions ambiguës.
+
+Pour une étape contenant une règle individuelle de similarité, le poids est attribué en entier si le seuil de la règle est atteint ; sinon, sa contribution vaut le poids multiplié par la similarité mesurée. Les étapes combinant plusieurs règles conservent leur logique booléenne et leur poids entier.
 
 Le format d'un input doit être précisé avec exactement une option parmi `--xlsx`, `--csv` et `--json`; l'extension du fichier n'est pas utilisée. Un fichier peut donc être transmis sans extension. Les commandes `left` et `right` affichent uniquement l'identifiant de l'input en cas de succès.
 
-Pour un futur transfert vers `ports output`, le flux envisagé est le suivant :
+### Exporter les opérations rapprochées
+
+La CLI appelle directement le port Output pour télécharger les opérations d'un run terminé :
+
+```bash
+concordia run export "$RUN" --csv --output ./rapprochement.csv
+concordia run export "$RUN" --json --output ./rapprochement.json
+concordia run export "$RUN" --sql --output ./rapprochement.sql
+```
+
+Une seule option de format est autorisée. `--output` désigne un nouveau fichier ; son écrasement est refusé. Le run doit être `completed`. Les résultats historiques sans données source nécessaires sont refusés explicitement.
+
+L'export est limité à 100 Mio. L'option `--force` autorise le dépassement. La réponse HTTP est écrite localement uniquement après réception complète.
+
+Les trois formats contiennent les mêmes lignes et colonnes : `status`, `group_id`, `score`, `source_line_left`, `source_line_right`, puis les champs source préfixés par `left_` ou `right_`. Toutes les valeurs non nulles sont représentées sous forme de chaînes. Le CSV utilise UTF-8 et une virgule comme séparateur ; les valeurs nulles et les chaînes vides y sont toutes deux représentées par une cellule vide. Le JSON est un tableau d'objets et conserve les valeurs nulles. Le SQL est un script créant la table `reconciliation`, suivi d'un seul `INSERT` à plusieurs lignes lorsque des opérations sont présentes, sans connexion à une base.
+
+Un match 1-à-1 occupe une ligne. Pour un groupe 1-N ou N-1, l'opération unique est répétée. Pour un groupe N-M, chaque opération occupe une ligne sur son seul côté ; `group_id` relie les lignes sans attribuer de correspondance individuelle. Le score est répété sur chaque ligne du groupe. Les opérations sans match confirmé, y compris les propositions ambiguës, apparaissent chacune sur leur propre ligne avec `unmatched_left` ou `unmatched_right`. Les critères détaillés restent consultables avec `run results`.
+
+Le téléchargement suit le flux suivant :
 
 ```mermaid
 ---
@@ -102,16 +133,14 @@ flowchart LR
     subgraph container[Conteneur Concordia]
         direction TB
         output[Output :39271]
-        host[Hôte :49271]
-        output -.-> |mapping| host
     end
     subgraph cli[Machine CLI]
         direction TB
-        address[Adresse CLI :49271]
         reconciliation[`reconciliation.csv`]
-        address -.-> |écoute locale| reconciliation
     end
-    container --> cli
+    cli -->|GET /output/{run}/export| output
+    output -->|CSV, JSON ou SQL| cli
+    cli --> reconciliation
 ```
 
 Avec le développement des **Connecteurs**, il sera alors possible d'avoir ce type de flux :
@@ -140,10 +169,10 @@ flowchart LR
         run --> ports
     end
     subgraph cli[Machine CLI]
-        address(Adresse CLI :49271)
+        address(Adresse CLI :39271)
     end
     subgraph connectors[Connecteurs]
-        connector([Connecteur :49271])
+        connector([Connecteur :39271])
         sql[(SQL)]
         alchemy[(SQLAlchemy)]
         connector --> sql

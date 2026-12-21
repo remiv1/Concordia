@@ -25,12 +25,20 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from functions.normalize import Dataset
-from functions.reconciliation import CandidateLimitError, Reconciler, ReconciliationError
+from functions.reconciliation import (
+    DEFAULT_MAX_CANDIDATES, CandidateLimitError, Reconciler, ReconciliationError,
+)
 from functions.transformation.dataset import DatasetTransformer
 from models.contracts.input import Side
 from models.contracts.model import ModelDocument
 from models.contracts.run import (
-    RunCreate, RunDecision, RunResults, RunSource, TransformRequest, TransformResult,
+    RunCreate,
+    RunDecision,
+    RunOperation,
+    RunResults,
+    RunSource,
+    TransformRequest,
+    TransformResult,
     TransformSideResult,
 )
 from models.database.bronze import Bronze
@@ -173,13 +181,33 @@ class RunRepository:
         left = self._get_bronze(run.left_bronze_id, Side.LEFT)
         right = self._get_bronze(run.right_bronze_id, Side.RIGHT)
         document, left_data, right_data = self._transform_pair(run.model_snapshot, left, right)
-        decisions = [
-            RunDecision.model_validate(item)
-            for item in Reconciler(document, left_data, right_data).run()
+        candidates, diagnostics = Reconciler(
+            document, left_data, right_data
+        ).run_with_diagnostics(max_candidates=None if run.force else DEFAULT_MAX_CANDIDATES)
+        decisions = [RunDecision.model_validate(item) for item in candidates]
+        below_threshold = [RunDecision.model_validate(item) for item in diagnostics]
+        left_operations = [
+            RunOperation(line=index, data=row) for index, row in enumerate(left.data, 1)
         ]
+        right_operations = [
+            RunOperation(line=index, data=row) for index, row in enumerate(right.data, 1)
+        ]
+        matched_left: set[int] = set()
+        matched_right: set[int] = set()
+        for decision in [*decisions, *below_threshold]:
+            decision.left_operations = [left_operations[index - 1] for index in decision.left]
+            decision.right_operations = [right_operations[index - 1] for index in decision.right]
+            if decision.status == "match":
+                matched_left.update(decision.left)
+                matched_right.update(decision.right)
         matches = sum(item.status == "match" for item in decisions)
         results = RunResults(
-            decisions=decisions, matches=matches, ambiguous=len(decisions) - matches
+            decisions=decisions,
+            matches=matches,
+            ambiguous=len(decisions) - matches,
+            unmatched_left=[item for item in left_operations if item.line not in matched_left],
+            unmatched_right=[item for item in right_operations if item.line not in matched_right],
+            below_threshold=below_threshold,
         )
         left_silver, right_silver = self._save_silver_pair(
             (run.model_id, run.model_version), (left.id, right.id), (left_data, right_data)

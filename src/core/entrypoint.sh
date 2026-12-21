@@ -6,9 +6,9 @@ import models.database.model
 import models.database.bronze
 import models.database.silver
 import models.database.run
-from conf.database import Base, engine
+from conf.database import engine, initialize_database
 
-Base.metadata.create_all(bind=engine)
+initialize_database(engine)
 PY
 
 # Lancement de supervisord

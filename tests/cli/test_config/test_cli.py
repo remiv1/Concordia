@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from concordia.commands.config.cli import show as show_commands
@@ -17,6 +20,8 @@ from concordia.commands.config.cli import erase as erase_commands
 from concordia.commands.config.cli import address as address_commands
 from concordia.commands.config.cli import ports as ports_commands
 from concordia.commands.config import storage as storage_commands
+from concordia.commands.config import elevation as elevation_commands
+from concordia.commands import run as run_commands
 from concordia.commands.config.keyring_helper import main as keyring_helper_main
 from concordia.commands.config.cli.token import TokenID
 
@@ -182,6 +187,126 @@ def test_reset_config_overwrites_saved_values_with_defaults(
     defaults = json.loads(storage_commands.DEFAULT_CONFIG_FILE.read_text(encoding="utf-8"))
     saved = json.loads(config_file.read_text(encoding="utf-8"))
     assert saved == defaults
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="La délégation utilise runuser sous Linux.")
+@pytest.mark.parametrize(("existing", "custom_xdg"), [(True, True), (False, False)])
+def test_configuration_elevee_est_celle_utilisee_par_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool, custom_xdg: bool,
+) -> None:
+    """Affiche et modifie la configuration utilisateur sans changer ses permissions."""
+    user_home = tmp_path / "home"
+    user_xdg = tmp_path / "user-config" if custom_xdg else user_home / ".config"
+    root_xdg = tmp_path / "root-config"
+    config_dir = user_xdg / "concordia-cli"
+    config_file = config_dir / "config.json"
+    before = None
+    if existing:
+        config_dir.mkdir(parents=True)
+        config_file.write_text(
+            json.dumps({
+                "addresses": {"core": "serveur-core", "cli": "127.0.0.1"},
+                "ports": {"core": 40000, "output": 40271},
+            }),
+            encoding="utf-8",
+        )
+        config_file.chmod(0o640)
+        before = config_file.stat()
+    else:
+        user_home.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "root"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(root_xdg))
+    monkeypatch.setenv("CONCORDIA_ORIGINAL_HOME", str(user_home))
+    if custom_xdg:
+        monkeypatch.setenv("CONCORDIA_XDG_CONFIG_HOME", str(user_xdg))
+    else:
+        monkeypatch.delenv("CONCORDIA_XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setattr(storage_commands, "_original_user", lambda: str(os.getuid()))
+    monkeypatch.setattr(storage_commands, "CONFIG_DIR", root_xdg / "concordia-cli")
+    monkeypatch.setattr(storage_commands, "CONFIG_FILE", root_xdg / "concordia-cli" / "config.json")
+    actual_run = subprocess.run
+
+    def run_as_user(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert command[:2] == ["runuser", "--preserve-environment"]
+        assert kwargs.pop("text") is True
+        return actual_run(command[command.index("--") + 1:], text=True, check=True, **kwargs)
+
+    monkeypatch.setattr(storage_commands.subprocess, "run", run_as_user)
+    monkeypatch.setattr(show_commands, "get_token", Mock(return_value=None))
+    changed = runner.invoke(address_commands.address_app, ["--cli", "host.containers.internal"])
+    assert changed.exit_code == 0, changed.output
+    shown = runner.invoke(show_commands.show_app, ["--json"])
+    assert shown.exit_code == 0, shown.output
+    displayed = json.loads(shown.stdout)
+    assert displayed["addresses"] == {
+        "core": "serveur-core" if existing else "127.0.0.1", "cli": "host.containers.internal",
+    }
+    assert displayed["ports"]["core"] == (40000 if existing else 39000)
+    assert displayed["ports"]["output"] == (40271 if existing else 39271)
+    after = config_file.stat()
+    if before is not None:
+        assert (after.st_uid, after.st_gid, after.st_mode & 0o777) == (
+            before.st_uid, before.st_gid, before.st_mode & 0o777,
+        )
+    else:
+        assert after.st_uid == os.getuid()
+    assert not root_xdg.exists()
+
+    monkeypatch.setattr(storage_commands, "_original_user", lambda: None)
+    monkeypatch.setattr(storage_commands, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(storage_commands, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(
+        run_commands,
+        "service_connection",
+        Mock(return_value=("http://output", "token")),
+    )
+    response = Mock(spec=requests.Response)
+    response.content = b"export"
+    send = Mock(return_value=response)
+    monkeypatch.setattr(run_commands, "send_request", send)
+    target = tmp_path / "sortie.csv"
+    exported = runner.invoke(
+        run_commands.run_app,
+        [
+            "export",
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "--csv",
+            "--output",
+            str(target),
+        ],
+    )
+    assert exported.exit_code == 0, exported.output
+    assert target.read_bytes() == b"export"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Le contexte sudo est propre à Unix.")
+def test_elevation_preserve_repertoire_de_configuration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Transmet le répertoire XDG de l'utilisateur au processus élevé."""
+    monkeypatch.setattr(elevation_commands, "has_privileges", lambda: False)
+    monkeypatch.setattr(elevation_commands, "is_windows", lambda: False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    command = Mock(return_value=subprocess.CompletedProcess([], 0))
+    monkeypatch.setattr(elevation_commands.subprocess, "run", command)
+
+    with pytest.raises(typer.Exit):
+        elevation_commands.elevate()
+
+    assert f"CONCORDIA_XDG_CONFIG_HOME={tmp_path}" in command.call_args.args[0]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="La délégation utilise runuser sous Linux.")
+def test_erreur_acces_configuration_est_signalee(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un échec de délégation ne retombe pas silencieusement sur la configuration root."""
+    monkeypatch.setattr(storage_commands, "_original_user", lambda: str(os.getuid()))
+    monkeypatch.setenv("CONCORDIA_ORIGINAL_HOME", "/tmp")
+    monkeypatch.setattr(
+        storage_commands.subprocess, "run",
+        Mock(return_value=subprocess.CompletedProcess([], 1, "", "accès refusé")),
+    )
+    with pytest.raises(RuntimeError, match="accès refusé"):
+        storage_commands.load_config()
 
 
 def test_address_updates_only_provided_values(monkeypatch: pytest.MonkeyPatch) -> None:

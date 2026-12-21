@@ -36,7 +36,7 @@ def _http_error(error: requests.HTTPError) -> str:
 
 
 def _request(
-    method: str, path: str, payload: dict[str, str] | None = None
+    method: str, path: str, payload: dict[str, str | bool] | None = None
 ) -> dict[str, object]:
     base_url, token = service_connection("core")
     try:
@@ -61,19 +61,24 @@ def start(
     model_version: Annotated[
         str | None, typer.Option(help="Version à utiliser (par défaut : dernière non archivée).")
     ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Supprime la limite de candidats pour ce run.")
+    ] = False,
 ) -> None:
     """Inscrit un run et affiche son identifiant."""
     try:
         left, right = (UUID(value.strip()) for value in data.split(","))
     except ValueError:
         exit_with_error("Indiquez exactement deux UUID Bronze au format GAUCHE,DROITE.")
-    payload = {
+    payload: dict[str, str | bool] = {
         "model_id": model_id,
         "left_bronze_id": str(left),
         "right_bronze_id": str(right),
     }
     if model_version is not None:
         payload["model_version"] = model_version
+    if force:
+        payload["force"] = True
     run_id = _request("POST", "/run", payload).get("id")
     if not isinstance(run_id, str):
         exit_with_error(_INVALID_RESPONSE)
@@ -119,3 +124,58 @@ def results(
         exit_with_error(f"Le fichier existe déjà : {output}")
     except OSError as error:
         exit_with_error(f"Impossible d'écrire le fichier {output} : {error}")
+
+
+@run_app.command("export")
+def export(
+    run_id: Annotated[UUID, typer.Argument(help="Identifiant du run.")],
+    csv: Annotated[bool, typer.Option("--csv", help="Export CSV.")] = False,
+    json_file: Annotated[bool, typer.Option("--json", help="Export JSON.")] = False,
+    sql: Annotated[bool, typer.Option("--sql", help="Export SQL.")] = False,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Nouveau fichier de destination."),
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Autorise un export supérieur à 100 Mio.")
+    ] = False,
+) -> None:
+    """Télécharge les opérations d'un run depuis le service Output."""
+    formats = [
+        name for name, enabled in (("csv", csv), ("json", json_file), ("sql", sql))
+        if enabled
+    ]
+    if len(formats) != 1:
+        exit_with_error("Indiquez exactement un format : --csv, --json ou --sql.")
+    if output is None:
+        exit_with_error("Indiquez un fichier de destination avec --output.")
+    if output.exists():
+        exit_with_error(f"Le fichier existe déjà : {output}")
+    base_url, token = service_connection("output")
+    force_query = "true" if force else "false"
+    try:
+        response = send_request(
+            "GET",
+            f"{base_url}/output/{run_id}/export?format={formats[0]}&force={force_query}",
+            token,
+            None,
+        )
+    except requests.HTTPError as error:
+        response = error.response
+        detail = ""
+        if response is not None:
+            try:
+                detail = str(response.json().get("detail", ""))
+            except (ValueError, AttributeError):
+                detail = ""
+        exit_with_error(f"Échec de l'export Output : {detail or str(error)}")
+    except requests.RequestException as error:
+        exit_with_error(f"Impossible de joindre le service Output : {error}")
+    try:
+        with output.open("xb") as file:
+            file.write(response.content)
+    except FileExistsError:
+        exit_with_error(f"Le fichier existe déjà : {output}")
+    except OSError as error:
+        exit_with_error(f"Impossible d'écrire le fichier {output} : {error}")
+    typer.echo(f"Export {formats[0].upper()} enregistré : {output}")

@@ -1,5 +1,7 @@
 # Architecture
 
+[Retour au README — Fonctionnalités disponibles](../README.md#fonctionnalites-disponibles)
+
 ## Réseau et APIs
 
 La notion de ports n'est pas abstraite, mais représente des ports de communication réseau permettant aux différents composants de Concordia d'échanger des données via leurs API respectives.
@@ -54,7 +56,7 @@ flowchart TB
 
 ### :39271 API Output
 
-Ce port est utilisé en écoute pure pour récupérer les résultats générés par Concordia Core et transmis par l'API si le retour est demandé sous forme de fichiers.
+Ce port fournit les résultats finalisés sous forme de fichiers CSV, JSON ou SQL. La CLI récupère directement le contenu auprès de l'API, sans serveur temporaire sur la machine cliente.
 
 ```mermaid
 ---

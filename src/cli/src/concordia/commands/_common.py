@@ -60,7 +60,12 @@ def service_connection(service: str) -> tuple[str, str]:
 
 
 def send_request(
-    method: str, url: str, token: str, payload: dict[str, Any] | None
+    method: str,
+    url: str,
+    token: str,
+    payload: dict[str, Any] | None,
+    *,
+    timeout: int = 30,
 ) -> requests.Response:
     """Envoie une requête authentifiée et vérifie son statut.
 
@@ -72,6 +77,8 @@ def send_request(
     :type token: str
     :param payload: Données JSON éventuelles.
     :type payload: dict[str, Any] | None
+    :param timeout: Délai maximal d'attente en secondes.
+    :type timeout: int
 
     :returns: Réponse HTTP après vérification de son statut.
     :rtype: requests.Response
@@ -83,7 +90,7 @@ def send_request(
         url,
         json=payload,
         headers={"Authorization": f"Bearer {token}"},
-        timeout=30,
+        timeout=timeout,
     )
     response.raise_for_status()
     return response

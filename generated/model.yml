@@ -5,7 +5,7 @@ model:
     Ce modèle  doit permettre de concilier les opérations bancaires
     avec les opérations comptables.
   version: "1.0.0"
-  status: DRAFT
+  status: TEST
   archived: false
   metadata:
     manager: "Rémi Verschuur"

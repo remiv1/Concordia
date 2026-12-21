@@ -62,6 +62,20 @@ def test_run_start_affiche_seulement_l_identifiant(
     )
 
 
+def test_run_start_transmet_force(request_mock: Mock) -> None:
+    """Transmet explicitement le forçage sans modifier la sortie standard."""
+    _respond(request_mock, 202, {"id": RUN_ID, "status": "pending"})
+
+    result = runner.invoke(app, ["run", "start", "colis", f"{LEFT_ID},{RIGHT_ID}", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{RUN_ID}\n"
+    assert request_mock.call_args.kwargs["json"] == {
+        "model_id": "colis", "left_bronze_id": LEFT_ID, "right_bronze_id": RIGHT_ID,
+        "force": True,
+    }
+
+
 @pytest.mark.parametrize("data", [LEFT_ID, f"{LEFT_ID},invalide", f"{LEFT_ID},{RIGHT_ID},{RUN_ID}"])
 def test_run_start_refuse_une_paire_mal_formee(request_mock: Mock, data: str) -> None:
     """Une paire incomplète ou invalide ne déclenche aucune requête."""

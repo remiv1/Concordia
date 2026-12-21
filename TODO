@@ -1,3 +1,6 @@
 # TODO
 
-- [ ] Créer une V0 d'une API et une CLI qui permette de faire les premiers tests
+- [x] Créer une V0 d'une API et une CLI permettant les premiers tests
+- [ ] Stabiliser les contrats du modèle et les états de cycle de vie
+- [ ] Finaliser l'intégration utilisateur de l'assistance IA
+- [ ] Implémenter l'interface graphique

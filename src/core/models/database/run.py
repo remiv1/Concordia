@@ -13,7 +13,16 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    false,
+)
 from sqlalchemy.dialects.sqlite import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -53,6 +62,7 @@ class Run(Base):
         JSONB,
         comment="Instantané du modèle utilisé"
     )
+    force: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     left_bronze_id: Mapped[UUID] = mapped_column(
         ForeignKey("bronze.id", ondelete="RESTRICT"),
         comment="Référence au jeu Bronze gauche"

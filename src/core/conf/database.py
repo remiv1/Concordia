@@ -15,7 +15,8 @@ from __future__ import annotations
 from sqlite3 import Connection
 from typing import Generator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from sqlalchemy.pool import ConnectionPoolEntry
 
@@ -33,6 +34,17 @@ engine = create_engine(
 def enable_foreign_keys(connection: Connection, _record: ConnectionPoolEntry) -> None:
     """Active les contraintes de clés étrangères sur une connexion SQLite."""
     connection.execute("PRAGMA foreign_keys=ON").close()
+
+
+def initialize_database(db_engine: Engine) -> None:
+    """Crée les tables et met à niveau les bases existantes."""
+    with db_engine.begin() as connection:
+        Base.metadata.create_all(bind=connection)
+        columns = {column["name"] for column in inspect(connection).get_columns("runs")}
+        if "force" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE runs ADD COLUMN force BOOLEAN NOT NULL DEFAULT 0"
+            )
 
 
 session_factory = sessionmaker(

@@ -57,7 +57,7 @@ def elevate() -> None:
         f"CONCORDIA_ORIGINAL_HOME={os.path.expanduser('~')}",
     ]
 
-    for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+    for name in ("XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
         value = os.environ.get(name)
         if value is not None:
             original_context.append(f"CONCORDIA_{name}={value}")

@@ -10,23 +10,11 @@ Le détail de la CLI est visible dans la [documentation du projet](../../docs//i
 
 La CLI est toujours en cours de développement et peut évoluer rapidement. L'état actuel est repris dans le tableau ci-dessous.
 
-| Branche | Fonctionnalité | Status |
+| Groupe | Commandes principales | État |
 | --- | --- | --- |
-| `health` | - | En cours |
-| `config.cli` | `show` | OK |
-| `config.cli` | `token` | OK |
-| `config.cli` | `erase` | OK |
-| `config.cli` | `address` | OK |
-| `config.cli` | `ports` | OK |
-| `config.instance` | `template` | Non développé |
-| `config.instance` | `show` | Non développé |
-| `config.instance` | `set` | Non développé |
-| `ports` | `input` | OK |
-| `ports` | `output` | Non développé |
-| `model` | `template` | Non développé |
-| `model` | `ls` | Non développé |
-| `model` | `get` | Non développé |
-| `model` | `archive` | Non développé |
-| `model` | `create` | Non développé |
-| `model` | `update` | Non développé |
-| `run` | - | Non développé |
+| `health` | Vérification des services | Implémenté |
+| `config.cli` | `show`, `token`, `erase`, `address`, `ports` | Implémenté |
+| `config.instance` | Template, affichage et modification | Prévu |
+| `ports input` | Import `left` et `right` en CSV, XLSX ou JSON | Implémenté |
+| `model` | `template`, `ls`, `get`, `create`, `update` | Implémenté |
+| `run` | `start`, `status`, `results`, `export` | Implémenté |

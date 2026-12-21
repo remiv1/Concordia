@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from functions.reconciliation import CandidateLimitError, ReconciliationError, reconcile
+from functions.reconciliation import CandidateLimitError, Reconciler, ReconciliationError, reconcile
 from functions.validate_model import ModelValidator
 from models.contracts.model import ModelDocument
 
@@ -39,6 +39,7 @@ def test_rapprochement_des_colis_et_lots(case: dict[str, Any]) -> None:
     if "rule_results" in case:
         assert decisions[0].rule_results == case["rule_results"]
         assert decisions[0].missing_fields == {"references_egales": ("left.reference",)}
+        assert [step.evaluated for step in decisions[0].score_details] == [True, False]
 
 
 def test_ne_cherche_que_les_formes_activees_par_le_modele() -> None:
@@ -58,6 +59,7 @@ def test_budget_de_candidats_inclut_paires_et_groupes() -> None:
     with pytest.raises(CandidateLimitError, match="2"):
         reconcile(model, case["left"], case["right"], max_candidates=2)
     assert len(reconcile(model, case["left"], case["right"], max_candidates=3)) == 1
+    assert len(reconcile(model, case["left"], case["right"], max_candidates=None)) == 1
 
 
 @pytest.mark.parametrize(("weight", "expected"), [(64, []), (65, ["ambiguous"])])
@@ -86,13 +88,14 @@ def test_validation_rejette_une_regle_de_groupe_sans_agregation() -> None:
         ModelDocument.model_validate(raw)
 
 
-def test_parametre_invalide_rejete_meme_sans_candidat() -> None:
+@pytest.mark.parametrize("max_candidates", [10_000, None])
+def test_parametre_invalide_rejete_meme_sans_candidat(max_candidates: int | None) -> None:
     """Teste que les paramètres invalides sont rejetés même sans candidats."""
     raw = deepcopy(SCENARIOS["model"])
     raw["rules"][0]["parameters"] = {"inconnu": True}
 
     with pytest.raises(ReconciliationError, match="quantites_egales.*inconnu"):
-        reconcile(ModelDocument.model_validate(raw), [], [])
+        reconcile(ModelDocument.model_validate(raw), [], [], max_candidates=max_candidates)
 
 
 def test_tolerance_relative_inclut_la_borne() -> None:
@@ -109,3 +112,160 @@ def test_tolerance_relative_inclut_la_borne() -> None:
     )
 
     assert [(item.left, item.status) for item in decisions] == [((1,), "match")]
+    assert decisions[0].rule_details["quantites_egales"].measurements == {
+        "absolute_difference": 10, "relative_difference": 0.1
+    }
+
+
+def test_choisit_le_meilleur_candidat_disponible_dans_l_ordre_gauche() -> None:
+    """Chaque gauche choisit son meilleur droit, qui ne peut plus être réutilisé."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    raw["decision_policy"]["rules"] = [
+        {"rule": "quantites_egales", "weight": 65},
+        {"rule": "references_egales", "weight": 20},
+    ]
+    decisions = reconcile(
+        ModelDocument.model_validate(raw),
+        [{"unites": 1, "reference": "A"}, {"unites": 1, "reference": "B"}],
+        [{"quantite": 1, "numero": "B"}, {"quantite": 1, "numero": "A"}],
+    )
+    assert [(d.left, d.right, d.score, d.status) for d in decisions] == [
+        ((1,), (2,), 85, "match"), ((2,), (1,), 85, "match")
+    ]
+
+
+def test_egalites_et_propositions_ambigues_ne_reservent_pas_le_droit() -> None:
+    """Les meilleurs ex æquo restent visibles et les droits restent disponibles."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    model = ModelDocument.model_validate(raw)
+    decisions = reconcile(
+        model, [{"unites": 1}, {"unites": 1}], [{"quantite": 1}, {"quantite": 1}]
+    )
+    assert [(d.left, d.right, d.status, d.reason) for d in decisions] == [
+        ((1,), (1,), "ambiguous", "equal_score"),
+        ((1,), (2,), "ambiguous", "equal_score"),
+        ((2,), (1,), "ambiguous", "equal_score"),
+        ((2,), (2,), "ambiguous", "equal_score"),
+    ]
+
+    raw["decision_policy"]["rules"][0]["weight"] = 65
+    decisions = reconcile(
+        ModelDocument.model_validate(raw), [{"unites": 1}, {"unites": 1}], [{"quantite": 1}]
+    )
+    assert [(d.left, d.right, d.status) for d in decisions] == [
+        ((1,), (1,), "ambiguous"), ((2,), (1,), "ambiguous")
+    ]
+
+
+def test_diagnostics_conservent_les_meilleurs_candidats_sous_le_seuil() -> None:
+    """Les meilleurs candidats écartés restent visibles sans réserver leur droit."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    raw["decision_policy"]["rules"][0]["weight"] = 20
+    engine = Reconciler(
+        ModelDocument.model_validate(raw),
+        [{"unites": 1}, {"unites": 1}],
+        [{"quantite": 2}, {"quantite": 1}, {"quantite": 1}],
+    )
+
+    decisions, diagnostics = engine.run_with_diagnostics()
+
+    assert decisions == []
+    assert [(d.left, d.right, d.score, d.status, d.reason) for d in diagnostics] == [
+        ((1,), (2,), 20, "below_threshold", "below_ambiguous_threshold"),
+        ((1,), (3,), 20, "below_threshold", "below_ambiguous_threshold"),
+        ((2,), (2,), 20, "below_threshold", "below_ambiguous_threshold"),
+        ((2,), (3,), 20, "below_threshold", "below_ambiguous_threshold"),
+    ]
+
+
+def test_groupes_utilisent_seulement_les_lignes_non_confirmees() -> None:
+    """Les groupes sont recherchés après réservation des matchs 1-à-1."""
+    decisions = reconcile(
+        ModelDocument.model_validate(SCENARIOS["model"]),
+        [{"unites": 100}, {"unites": 100}],
+        [{"quantite": 100}, {"quantite": 40}, {"quantite": 60}],
+    )
+    assert [(d.left, d.right, d.status) for d in decisions] == [
+        ((1,), (1,), "match"), ((2,), (2, 3), "match")
+    ]
+
+
+@pytest.mark.parametrize(("left", "right", "score", "status", "similarity"), [
+    ("abcdefghij", "abcdefghiX", 20, "passed", 0.9),
+    ("abcdefghij", "abcdefghXX", 16, "failed", 0.8),
+    ("abcdefghijklmnopqrst", "abcdefghijklmnopqXYZ", 20, "passed", 0.85),
+])
+def test_similarite_individuelle_enregistre_mesure_et_contribution(
+    left: str, right: str, score: int, status: str, similarity: float
+) -> None:
+    """Sous le seuil, la contribution devient proportionnelle à la similarité."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    raw["rules"][2]["operation"] = "string_similarity"
+    raw["rules"][2]["parameters"] = {"threshold": 0.85}
+    raw["decision_policy"] = {
+        "rules": [{"rule": "references_egales", "weight": 20}],
+        "thresholds": {"match": 20, "ambiguous": 0},
+    }
+    decisions = reconcile(
+        ModelDocument.model_validate(raw), [{"reference": left}], [{"numero": right}]
+    )
+    decision = decisions[0]
+    assert decision.score == score
+    assert decision.rule_results["references_egales"] == status
+    details = decision.rule_details["references_egales"]
+    assert details.similarity == pytest.approx(similarity)
+    assert details.parameters["threshold"] == 0.85
+    assert details.left_value == left
+    assert details.right_value == right
+    assert decision.score_details[0].contribution == score
+
+
+@pytest.mark.parametrize(("right", "score"), [("abcdefghiX", 100), ("abcdefghXX", 0)])
+def test_similarite_dans_une_combinaison_conserve_la_pondération_booleenne(
+    right: str, score: int
+) -> None:
+    """Une étape combinée garde son poids entier uniquement si sa condition réussit."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    raw["rules"][2]["operation"] = "string_similarity"
+    raw["rules"][2]["parameters"] = {"threshold": 0.85}
+    raw["decision_policy"] = {
+        "rules": [{
+            "rules": ["quantites_egales", "references_egales"],
+            "logic": "and", "weight": 100,
+        }],
+        "thresholds": {"match": 100, "ambiguous": 0},
+    }
+    decisions = reconcile(
+        ModelDocument.model_validate(raw),
+        [{"unites": 1, "reference": "abcdefghij"}],
+        [{"quantite": 1, "numero": right}],
+    )
+    assert decisions[0].score == score
+
+
+def test_similarite_partielle_ne_declenche_pas_stop() -> None:
+    """Un seuil non atteint attribue sa contribution sans interrompre la politique."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    raw["rules"][2]["operation"] = "string_similarity"
+    raw["rules"][2]["parameters"] = {"threshold": 0.85}
+    raw["decision_policy"] = {
+        "rules": [
+            {"rule": "references_egales", "weight": 20, "stop": True},
+            {"rule": "quantites_egales", "weight": 65},
+        ],
+        "thresholds": {"match": 85, "ambiguous": 65},
+    }
+    decisions = reconcile(
+        ModelDocument.model_validate(raw),
+        [{"unites": 1, "reference": "abcdefghij"}],
+        [{"quantite": 1, "numero": "abcdefghXX"}],
+    )
+    assert decisions[0].score == 81
+    assert decisions[0].status == "ambiguous"
+    assert [step.evaluated for step in decisions[0].score_details] == [True, True]

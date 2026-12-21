@@ -9,13 +9,14 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from api_core.main import get_app
-from conf.database import Base, enable_foreign_keys, get_session
+from conf.database import Base, enable_foreign_keys, get_session, initialize_database
 from models.contracts.model import ModelDocument
 from models.database.bronze import Bronze
+from models.database.run import Run
 from models.database.silver import Silver
 from repositories.model import ModelRepository
 from repositories.run import RunRepository
@@ -98,18 +99,90 @@ def test_run_publie_le_resultat_du_modele_fige(
     assert client.delete(f"/run/silver/{run['right_silver_id']}").status_code == 409
     results = client.get(f"{location}/results")
     assert results.status_code == 200
-    assert results.json() == {
+    data = results.json()
+    assert (data["matches"], data["ambiguous"]) == (1, 0)
+    assert data["unmatched_left"] == []
+    assert data["unmatched_right"] == []
+    decision = data["decisions"][0]
+    assert (decision["left"], decision["right"], decision["score"], decision["status"]) == (
+        [1], [1, 2], "85", "match"
+    )
+    assert decision["reason"] == "threshold_reached"
+    assert decision["rule_results"] == {
+        "quantites_egales": "passed", "controle_egal": "not_evaluable"
+    }
+    assert decision["missing_fields"] == {
+        "controle_egal": ["left.articles_controles", "right.articles_verifies"]
+    }
+    assert decision["thresholds"] == {"match": 85, "ambiguous": 65}
+    assert decision["left_operations"] == [{"line": 1, "data": {"unites": "0.30"}}]
+    assert decision["right_operations"] == [
+        {"line": 1, "data": {"quantite": "0.10"}},
+        {"line": 2, "data": {"quantite": "0.20"}},
+    ]
+    assert decision["rule_details"]["quantites_egales"]["left_value"] == "0.30"
+    assert decision["rule_details"]["quantites_egales"]["right_value"] == "0.30"
+    assert decision["score_details"][0]["contribution"] == "85"
+
+
+def test_resultat_ancien_reste_consultable(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Un résultat enregistré avant l'enrichissement reste accessible."""
+    client, factory, payload = queue_api
+    location = _enqueue(client, payload)
+    _process(factory, location)
+    legacy: dict[str, Any] = {
         "matches": 1,
         "ambiguous": 0,
         "decisions": [{
             "left": [1], "right": [1, 2], "score": "85", "status": "match",
-            "reason": "threshold_reached",
-            "rule_results": {"quantites_egales": "passed", "controle_egal": "not_evaluable"},
-            "missing_fields": {
-                "controle_egal": ["left.articles_controles", "right.articles_verifies"]
-            },
+            "reason": "threshold_reached", "rule_results": {}, "missing_fields": {},
         }],
     }
+    with factory() as session:
+        run = session.get(Run, UUID(location.rsplit("/", 1)[-1]))
+        assert run is not None
+        run.results = legacy
+        session.commit()
+
+    response = client.get(f"{location}/results")
+    assert response.status_code == 200
+    assert response.json()["unmatched_left"] is None
+    assert response.json()["below_threshold"] is None
+    assert response.json()["decisions"][0]["rule_details"] is None
+
+
+def test_resultat_expose_les_operations_non_rapprochees(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Les données source non confirmées restent visibles des deux côtés."""
+    client, factory, payload = queue_api
+    with factory() as session:
+        left = Bronze(
+            side="left", data=[{"unites": "0.30"}, {"unites": "99"}],
+            source_sha256="6" * 64,
+        )
+        right = Bronze(
+            side="right",
+            data=[{"quantite": "0.10"}, {"quantite": "0.20"}, {"quantite": "123"}],
+            source_sha256="7" * 64,
+        )
+        session.add_all((left, right))
+        session.commit()
+        payload = {
+            **payload, "left_bronze_id": str(left.id), "right_bronze_id": str(right.id)
+        }
+    location = _enqueue(client, payload)
+    _process(factory, location)
+
+    data = client.get(f"{location}/results").json()
+    assert data["unmatched_left"] == [{"line": 2, "data": {"unites": "99"}}]
+    assert data["unmatched_right"] == [{"line": 3, "data": {"quantite": "123"}}]
+    diagnostic = next(item for item in data["below_threshold"] if item["left"] == [2])
+    assert diagnostic["status"] == "below_threshold"
+    assert diagnostic["left_operations"] == [{"line": 2, "data": {"unites": "99"}}]
+    assert diagnostic["rule_details"]["quantites_egales"]["result"] == "failed"
 
 
 def test_run_choisit_la_derniere_version_non_archivee(
@@ -185,3 +258,60 @@ def test_redemarrage_preserve_la_file_et_signale_le_run_interrompu(
     assert client.get(pending).json()["status"] == "pending"
     _process(factory, pending)
     assert client.get(pending).json()["status"] == "completed"
+
+
+def test_force_desactive_la_limite_pour_le_run_uniquement(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Un run forcé franchit la limite, contrairement à un run ordinaire."""
+    client, factory, payload = queue_api
+    with factory() as session:
+        updated = deepcopy(SCENARIOS["model"])
+        del updated["grouping"]
+        ModelRepository(session).update(ModelDocument.model_validate(updated))
+        left = Bronze(
+            side="left", data=[{"unites": i} for i in range(101)], source_sha256="4" * 64
+        )
+        right = Bronze(
+            side="right", data=[{"quantite": i} for i in range(100)], source_sha256="5" * 64
+        )
+        session.add_all((left, right))
+        session.commit()
+        payload = {
+            **payload, "left_bronze_id": str(left.id), "right_bronze_id": str(right.id)
+        }
+
+    normal = _enqueue(client, payload)
+    forced_response = client.post("/run", json={**payload, "force": True})
+    assert forced_response.status_code == 202
+    forced = forced_response.headers["Location"]
+    _process(factory, normal)
+    assert client.get(normal).json()["error"]["code"] == "candidate_limit_exceeded"
+    _process(factory, forced)
+    assert client.get(forced).json()["status"] == "completed"
+    assert client.get(f"{forced}/results").json()["matches"] == 100
+
+
+def test_run_rejette_une_option_force_non_booleenne(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Une valeur ambiguë ne doit pas désactiver la limite."""
+    client, _, payload = queue_api
+    assert client.post("/run", json={**payload, "force": "true"}).status_code == 422
+
+
+def test_migration_conserve_les_runs_existants(tmp_path: Path) -> None:
+    """La migration conserve les runs existants et ne les force pas."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE runs (id TEXT PRIMARY KEY, status TEXT NOT NULL)"))
+        connection.execute(text("INSERT INTO runs (id, status) VALUES ('ancien', 'pending')"))
+
+    initialize_database(engine)
+    initialize_database(engine)
+
+    assert "force" in {column["name"] for column in inspect(engine).get_columns("runs")}
+    with engine.connect() as connection:
+        row = connection.execute(text("SELECT id, status, force FROM runs")).one()
+    assert tuple(row) == ("ancien", "pending", 0)
+    engine.dispose()

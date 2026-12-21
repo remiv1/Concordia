@@ -12,6 +12,8 @@ from fastapi import FastAPI
 
 from conf.app import create_app
 
+from .output import router as output_router
+
 
 def get_app() -> FastAPI:
     """Construit l'application FastAPI de l'API de sortie.
@@ -19,7 +21,7 @@ def get_app() -> FastAPI:
     :returns: L'application FastAPI construite
     :rtype: FastAPI
     """
-    return create_app("Concordia Output", "output")
+    return create_app("Concordia Output", "output", routers=(output_router,))
 
 
 if __name__ == "__main__":
