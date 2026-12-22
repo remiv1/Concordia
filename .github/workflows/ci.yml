@@ -23,7 +23,23 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
       - name: Lancer les tests Core
-        run: .venv/bin/python -m pytest -v -m 'not integration' tests/core tests/ui
+        run: .venv/bin/python -m pytest -v -m 'not integration' tests/core
+
+  ui-unit:
+    name: Tests unitaires GUI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Installer les dependances
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.test.txt -e ./src/cli
+      - name: Lancer les tests GUI
+        run: .venv/bin/python -m pytest -v -m 'not integration' tests/ui
 
   cli-unit:
     name: Tests unitaires CLI
@@ -43,7 +59,7 @@ jobs:
 
   cli-integration:
     name: Tests integration CLI
-    needs: build
+    needs: [build-core, build-cli, build-ui]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -75,9 +91,9 @@ jobs:
             bash tests/cli/run_instance_tests.sh
           '
 
-  build:
-    name: Build Core et CLI
-    needs: [core-unit, cli-unit]
+  build-cli:
+    name: Build CLI
+    needs: [core-unit, cli-unit, ui-unit]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -90,10 +106,16 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install 'build>=1.6.1,<2.0.0'
           .venv/bin/python -m build ./src/cli
+
+  build-core:
+    name: Build Core
+    needs: [core-unit, cli-unit, ui-unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
       - name: Construire l'image Core
         run: docker build -f src/core/containerfile.core -t concordia-ci:build src/core
-      - name: Construire l'image UI
-        run: docker build -f src/ui/containerfile.ui -t concordia-ui:build src/ui
       - name: Exporter l'image Core
         run: docker save -o "${RUNNER_TEMP}/concordia-core.tar" concordia-ci:build
       - name: Partager l'image Core
@@ -103,3 +125,13 @@ jobs:
           path: ${{ runner.temp }}/concordia-core.tar
           if-no-files-found: error
           retention-days: 1
+
+  build-ui:
+    name: Build UI
+    needs: [core-unit, cli-unit, ui-unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Construire l'image UI
+        run: docker build -f src/ui/containerfile.ui -t concordia-ui:build src/ui

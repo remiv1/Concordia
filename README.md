@@ -5,7 +5,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/remiv1/Concordia/ci.yml?branch=main&label=CI&logo=github)](https://github.com/remiv1/Concordia/actions/workflows/ci.yml)
 [![Licence AGPL v3](https://img.shields.io/badge/Licence-AGPLv3-blue.svg)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Concordia CLI v0.1.0](https://img.shields.io/badge/CLI-v0.1.0-009688?logo=typer&logoColor=white)](https://pypi.org/project/concordia/)
+[![Concordia CLI v0.1.0](https://img.shields.io/badge/CLI-v0.1.0-009688?logo=typer&logoColor=white)](https://pypi.org/project/concordia-recon/)
 
 Concordia est une plateforme expérimentale de rapprochement de données. Elle vise à combiner des modèles déclaratifs, des règles déterministes, des tests métier et une assistance IA afin de rendre les décisions explicables, reproductibles et progressivement autonomes.
 
@@ -92,6 +92,9 @@ Les flux réseau et les composants sont détaillés dans [Architecture](docs/02_
 - les dépendances Python listées dans `requirements.txt` et `requirements.test.txt`.
 
 ### Installer la CLI
+
+La distribution s'appelle `concordia-recon` ; la commande et le module Python
+restent `concordia`. Installation depuis le dépôt :
 
 ```bash
 python -m venv .venv

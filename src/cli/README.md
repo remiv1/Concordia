@@ -10,6 +10,8 @@ Le détail de la CLI est visible dans la [documentation du projet](../../docs//i
 
 La CLI est toujours en cours de développement et peut évoluer rapidement. L'état actuel est repris dans le tableau ci-dessous.
 
+Le paquet distribué s'appelle `concordia-recon`. Après installation, la commande et le module Python restent accessibles sous le nom `concordia`.
+
 | Groupe | Commandes principales | État |
 | --- | --- | --- |
 | `health` | Vérification des services | Implémenté |

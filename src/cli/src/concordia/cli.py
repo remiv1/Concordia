@@ -17,7 +17,7 @@ Interface en ligne de commande pour le projet Concordia.
 """
 from __future__ import annotations
 
-from importlib.metadata import metadata, version
+from importlib.metadata import metadata
 
 import typer
 
@@ -37,11 +37,11 @@ app.add_typer(run_app, name="run")
 def show_version(value: bool) -> bool:
     """Affiche la version de la CLI si `value` est True."""
     if value:
-        package_metadata = metadata("concordia-cli")
+        package_metadata = metadata("concordia-recon")
         name_mail = package_metadata["Author-email"].split("|")
         name = name_mail[0].replace("\"", "").strip()
         mail = name_mail[1].strip()
-        version_str = version("concordia_cli")
+        version_str = package_metadata["Version"]
         url = package_metadata["Project-URL"]
         output = console()
         output.print(f"Concordia-CLI                {" " * 20}{version_str}")
