@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session
 from conf.api import SessionDep
 from models.contracts.run import (
     BronzeAudit,
+    ReviewEvent,
+    ReviewRequest,
     RunCreate,
     RunDetails,
     RunPage,
@@ -201,7 +203,18 @@ def completed_results(session: Session, run_id: UUID) -> RunResults:
         raise HTTPException(
             status_code=409, detail={"code": "run_not_completed", "status": run.status}
         )
-    return RunResults.model_validate(run.results)
+    return RunRepository(session).results(run)
+
+
+@router.post("/{run_id}/reviews", status_code=status.HTTP_201_CREATED)
+def review_candidate(run_id: UUID, request: ReviewRequest, session: SessionDep) -> ReviewEvent:
+    """Enregistre une décision humaine sur une proposition ambiguë."""
+    try:
+        return RunRepository(session).review(run_id, request)
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except RunStateError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 @router.get("/{run_id}/results")
@@ -222,3 +235,12 @@ def get_run_report_settings(run_id: UUID, session: SessionDep) -> RunReportSetti
         test_report=run.model_snapshot["test_report"],
         rule_ids=[rule["id"] for rule in run.model_snapshot["rules"]],
     )
+
+
+@router.get("/{run_id}/model-snapshot")
+def get_run_model_snapshot(run_id: UUID, session: SessionDep) -> dict[str, Any]:
+    """Retourne le modèle figé au lancement, même si sa version a évolué."""
+    try:
+        return RunRepository(session).get(run_id).model_snapshot
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error

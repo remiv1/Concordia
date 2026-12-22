@@ -33,7 +33,7 @@ Le projet est au stade Alpha. Les composants implémentés permettent déjà d'i
 | --- | --- |
 | Import CSV, XLSX et JSON | Implémenté |
 | Modèles YAML/JSON | Création, mise à jour, liste, lecture et templates implémentés |
-| Rapprochement déterministe | Implémenté, avec scores, règles, diagnostics et gestion des ambiguïtés |
+| Rapprochement déterministe | Implémenté, avec scores, règles, diagnostics et résolution humaine traçable des ambiguïtés |
 | Exécution asynchrone | Implémentée |
 | Export CSV, JSON et SQL | Implémenté |
 | CLI Typer | Implémentée pour les modèles, ports, exécutions et configuration |

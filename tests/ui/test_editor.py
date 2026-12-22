@@ -356,7 +356,7 @@ def test_atelier_prepare_et_enregistre_une_nouvelle_version(status: str, archive
 
 def test_atelier_affiche_le_conflit_de_version_sans_perdre_le_brouillon() -> None:
     """Une version concurrente refuse l'enregistrement et conserve la saisie."""
-    from ui.api_ui.http import APIError
+    from ui.api_ui.http import APIError # pylint: disable=C0415
 
     app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
     document = editor.new_model()
@@ -431,7 +431,10 @@ def test_creation_de_version_ui_et_core(
                 })
                 form = FormParser()
                 form.feed(moved.get_data(as_text=True))
-                returned = client.post("/models/edit", data={**form.form, "editor_action": "step:0"})
+                returned = client.post(
+                    "/models/edit",
+                    data={**form.form, "editor_action": "step:0"},
+                )
                 form = FormParser()
                 form.feed(returned.get_data(as_text=True))
                 assert form.form["/model/version"] == [version]
@@ -457,7 +460,10 @@ def test_creation_de_version_ui_et_core(
                 assert "/models/new-version?id=colis-lots&amp;version=1.0.0" in library
                 old = client.get("/models/new-version?id=colis-lots&version=1.0.0")
                 html = old.get_data(as_text=True)
-                assert f"Contenu repris de la version 1.0.0 ; la dernière version est {version}." in html
+                assert (
+                    f"Contenu repris de la version 1.0.0 ; la dernière version est {version}."
+                    in html
+                )
                 form = FormParser()
                 form.feed(html)
                 assert form.form["/model/name"] == [original["model"]["name"]]

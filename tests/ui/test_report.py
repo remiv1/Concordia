@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from ui.api_ui.main import create_app
-from ui.api_ui.report import build_report, pdf as report_pdf
+from ui.api_ui.report import build_report, markdown, pdf as report_pdf, sorted_decisions
 
 
 @pytest.fixture
@@ -81,6 +81,30 @@ def test_indicateurs_et_resultats_vides(
     old_report = build_report(run, results, settings)
     assert old_report is not None
     assert "Indisponible" in old_report.sections[1].message
+
+
+def test_rapport_conserve_la_decision_automatique_et_la_resolution_humaine(
+    report_data: tuple[dict[str, Any], dict[str, Any], dict[str, Any]], # pylint: disable=W0621
+) -> None:
+    """Les rapports gardent la proposition et présentent la justification humaine."""
+    run, results, settings = deepcopy(report_data)
+    original = results["decisions"][0]
+    original.update(status="ambiguous", score="40", review={
+        "action": "confirm", "reason": "Référence vérifiée",
+    })
+    results["decisions"].append({
+        **deepcopy(original), "score": "90", "left": [3], "review": None,
+    })
+    assert [decision.candidate_index for decision in sorted_decisions(results)] == [1, 0, None]
+    result = build_report(run, results, settings)
+    assert result is not None
+    text = markdown(result).decode()
+    assert "Ambiguïté · 40.00 points" in text
+    assert "Décision humaine : Confirmée" in text
+    assert "Justification : Référence vérifiée" in text
+    data = report_pdf(result)
+    assert b"D\\351cision humaine : Confirm\\351e" in data
+    assert b"Justification : R\\351f\\351rence v\\351rifi\\351e" in data
 
 
 def test_tranches_et_tri_utilisent_les_scores_et_seuils_exacts(
@@ -181,10 +205,10 @@ def test_affichage_et_telechargements(
         html = page.get_data(as_text=True)
         assert page.status_code == 200
         _verifie_rapport_html(html)
-        markdown = client.get(f"/runs/{run['id']}/report")
-        assert markdown.mimetype == "text/markdown"
-        assert markdown.headers["Content-Disposition"].endswith('.md"')
-        text = markdown.get_data(as_text=True)
+        markdown_response = client.get(f"/runs/{run['id']}/report")
+        assert markdown_response.mimetype == "text/markdown"
+        assert markdown_response.headers["Content-Disposition"].endswith('.md"')
+        text = markdown_response.get_data(as_text=True)
         _verifie_rapport_markdown(text)
         pdf = client.get(f"/runs/{run['id']}/report?format=pdf")
         assert pdf.mimetype == "application/pdf"

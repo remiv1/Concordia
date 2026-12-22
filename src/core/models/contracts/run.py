@@ -88,6 +88,30 @@ type DecisionReason = Literal[
     "threshold_reached", "below_match_threshold", "overlap", "equal_score",
     "below_ambiguous_threshold",
 ]
+type ReviewAction = Literal["confirm", "reject"]
+
+
+class ReviewRequest(BaseModel):
+    """Décision humaine sur un candidat ambigu et révision attendue."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_index: StrictInt = Field(ge=0)
+    action: ReviewAction
+    reason: str | None = Field(default=None, max_length=2000)
+    expected_revision: StrictInt = Field(ge=0)
+
+
+class ReviewEvent(BaseModel):
+    """Trace d'une décision humaine sur une proposition automatique."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    candidate_index: int
+    action: ReviewAction
+    reason: str | None
+    created_at: datetime
 
 
 class _RunReferences(BaseModel):
@@ -256,6 +280,7 @@ class RunDecision(DecisionOutcome):
     score_details: list[ScoreStep] | None = None
     left_operations: list[RunOperation] | None = None
     right_operations: list[RunOperation] | None = None
+    review: ReviewEvent | None = None
 
 
 class RunResults(BaseModel):
@@ -267,3 +292,5 @@ class RunResults(BaseModel):
     unmatched_left: list[RunOperation] | None = None
     unmatched_right: list[RunOperation] | None = None
     below_threshold: list[RunDecision] | None = None
+    reviews: list[ReviewEvent] = Field(default_factory=list[ReviewEvent])
+    review_revision: int = 0

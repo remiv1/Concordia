@@ -27,7 +27,7 @@ from sqlalchemy.dialects.sqlite import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from conf.database import Base
-from models.contracts.run import RunResults, RunStatus
+from models.contracts.run import ReviewAction, RunResults, RunStatus
 
 
 class Run(Base):
@@ -109,3 +109,23 @@ class Run(Base):
         """Enregistre le motif d'un échec sans publier de résultat."""
         self.error = {"code": code, "message": message}
         self.status = "failed"
+
+
+class RunReview(Base):
+    """Décision humaine conservée séparément du résultat automatique."""
+
+    __tablename__ = "run_reviews"
+    __table_args__ = (
+        CheckConstraint("candidate_index >= 0", name="ck_review_candidate"),
+        CheckConstraint("action IN ('confirm', 'reject')", name="ck_review_action"),
+        Index("ix_run_reviews_run_id_id", "run_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id", ondelete="RESTRICT"))
+    candidate_index: Mapped[int]
+    action: Mapped[ReviewAction] = mapped_column(String)
+    reason: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[str] = mapped_column(
+        String, default=lambda: datetime.now(timezone.utc).isoformat(),
+    )

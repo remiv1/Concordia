@@ -110,6 +110,7 @@ def test_output_retourne_un_export(
             results=results.model_dump(mode="json"),
         )),
     )
+    monkeypatch.setattr(RunRepository, "results", Mock(return_value=results))
     with TestClient(get_app()) as client:
         response = client.get(
             f"/output/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/export?format={format_file}",
@@ -149,6 +150,7 @@ def test_limite_100_mio_et_force(
             results=results.model_dump(mode="json"),
         )),
     )
+    monkeypatch.setattr(RunRepository, "results", Mock(return_value=results))
     monkeypatch.setattr("api_output.output.MAX_CONTENT_LENGTH", 4)
     with TestClient(get_app()) as client:
         refused = client.get(

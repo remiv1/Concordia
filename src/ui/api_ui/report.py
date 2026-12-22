@@ -45,6 +45,8 @@ class Decision:
     rule_results: dict[str, str]
     contributions: list[ScoreContribution] | None
     operations: dict[str, list[dict[str, Any]] | None]
+    candidate_index: int | None = None
+    review: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,16 +86,20 @@ def _contributions(steps: list[dict[str, Any]] | None) -> list[ScoreContribution
 
 def sorted_decisions(results: dict[str, Any]) -> list[Decision]:
     """Trie les décisions sur leur score exact et prépare leur affichage."""
-    candidates = results["decisions"] + (results["below_threshold"] or [])
-    ordered = sorted(candidates, key=lambda item: Decimal(str(item["score"])), reverse=True)
+    decisions: list[dict[str, Any]] = results["decisions"]
+    below_threshold: list[dict[str, Any]] = results["below_threshold"] or []
+    candidates: list[tuple[int | None, dict[str, Any]]] = list(enumerate(decisions))
+    candidates.extend((None, item) for item in below_threshold)
+    ordered = sorted(candidates, key=lambda pair: Decimal(str(pair[1]["score"])), reverse=True)
     return [
         Decision(
             status=item["status"], score=_score(item["score"]),
             left=item["left"], right=item["right"], rule_results=item["rule_results"],
             contributions=_contributions(item["score_details"]),
             operations={"Gauche": item["left_operations"], "Droite": item["right_operations"]},
+            candidate_index=index, review=item.get("review"),
         )
-        for item in ordered
+        for index, item in ordered
     ]
 
 
@@ -219,6 +225,16 @@ def _contribution_text(step: ScoreContribution) -> str:
     return f"{step.score} / {step.weight} points" if step.score is not None else "Non évaluée"
 
 
+def _markdown_review(review: dict[str, Any] | None) -> list[str]:
+    if review is None:
+        return []
+    action = "Confirmée" if review["action"] == "confirm" else "Rejetée"
+    lines = [f"Décision humaine : {action}", ""]
+    if review["reason"]:
+        lines.extend([f"Justification : {_markdown_safe(review['reason'])}", ""])
+    return lines
+
+
 def _markdown_decisions(decisions: list[Decision]) -> list[str]:
     lines = ["## Décisions", ""]
     for decision in decisions:
@@ -228,6 +244,7 @@ def _markdown_decisions(decisions: list[Decision]) -> list[str]:
             f"### {DECISION_LABELS[decision.status]} · {decision.score} points",
             "", f"Gauche : {left} · Droite : {right}", "",
         ])
+        lines.extend(_markdown_review(decision.review))
         if decision.contributions is None:
             lines.extend(["Détails des scores indisponibles.", ""])
         elif decision.contributions:
@@ -257,6 +274,7 @@ def markdown(report: Report) -> bytes:
         f"Exécution : {_markdown_safe(report.run_id)}", "",
         "Les candidats publiés incluent les décisions et les meilleurs diagnostics sous le seuil ; "
         "ils ne représentent pas nécessairement tous les candidats évalués.", "",
+        "Les indicateurs décrivent les décisions automatiques.", "",
     ]
     for section in report.sections:
         lines.extend([f"## {section.title}", "", section.description, ""])
@@ -274,6 +292,16 @@ def markdown(report: Report) -> bytes:
     return "\n".join(lines).encode("utf-8")
 
 
+def _pdf_review(story: list[Any], review: dict[str, Any] | None, styles: StyleSheet1) -> None:
+    if review is not None:
+        action = "Confirmée" if review["action"] == "confirm" else "Rejetée"
+        story.append(Paragraph(f"Décision humaine : {action}", styles["Normal"]))
+        if review["reason"]:
+            story.append(Paragraph(
+                f"Justification : {escape(review['reason'])}", styles["Normal"],
+            ))
+
+
 def _pdf_decisions(story: list[Any], decisions: list[Decision], styles: StyleSheet1) -> None:
     story.extend([Spacer(1, 12), Paragraph("Décisions", styles["Heading1"])])
     for decision in decisions:
@@ -286,6 +314,7 @@ def _pdf_decisions(story: list[Any], decisions: list[Decision], styles: StyleShe
             ),
             Paragraph(f"Gauche : {left} · Droite : {right}", styles["Normal"]),
         ])
+        _pdf_review(story, decision.review, styles)
         if decision.contributions is None:
             story.append(Paragraph("Détails des scores indisponibles.", styles["Normal"]))
         elif decision.contributions:
@@ -321,6 +350,7 @@ def pdf(report: Report) -> bytes:
             "seuil ; ils ne représentent pas nécessairement tous les candidats évalués.",
             styles["Normal"],
         ),
+        Paragraph("Les indicateurs décrivent les décisions automatiques.", styles["Normal"]),
     ]
     for section in report.sections:
         story.extend([

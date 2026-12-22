@@ -125,6 +125,22 @@ def run(run_id: UUID) -> str:
     )
 
 
+@blueprint.post("/runs/<uuid:run_id>/decisions/<int:candidate_index>/review")
+def review_candidate(run_id: UUID, candidate_index: int) -> Response:
+    """Transmet une décision humaine sur une proposition ambiguë."""
+    revision = request.form.get("revision", "")
+    if not revision.isdecimal():
+        raise http.APIError(400, ["Actualisez le run avant de soumettre votre décision."])
+    reason = request.form.get("reason", "").strip()
+    http.api_json("POST", f"/run/{run_id}/reviews", json={
+        "candidate_index": candidate_index,
+        "action": request.form.get("action", ""),
+        "reason": reason or None,
+        "expected_revision": int(revision),
+    })
+    return http.redirect(".run", run_id=run_id)
+
+
 def _report(data: dict[str, Any], results: dict[str, Any]) -> report.Report | None:
     settings = http.api_json("GET", f"/run/{data['id']}/report-settings")
     return report.build_report(data, results, settings)

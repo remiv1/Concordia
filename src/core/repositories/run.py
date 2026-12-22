@@ -34,6 +34,8 @@ from models.contracts.model import ModelDocument
 from models.contracts.run import (
     AuditRow,
     BronzeAudit,
+    ReviewEvent,
+    ReviewRequest,
     RunCreate,
     RunDecision,
     RunDetails,
@@ -48,7 +50,7 @@ from models.contracts.run import (
 )
 from models.database.bronze import Bronze
 from models.database.model import ModelVersion, version_key
-from models.database.run import Run
+from models.database.run import Run, RunReview
 from models.database.silver import Silver
 
 logger = logging.getLogger(__name__)
@@ -141,6 +143,109 @@ class RunRepository:
         if run is None:
             raise RunReferenceError("Run introuvable.")
         return run
+
+    def reviews(self, run_id: UUID) -> list[ReviewEvent]:
+        """Retourne l'historique des décisions humaines d'un run."""
+        events = self.session.scalars(
+            select(RunReview).where(RunReview.run_id == run_id).order_by(RunReview.id)
+        )
+        return [ReviewEvent.model_validate(event) for event in events]
+
+    def results(self, run: Run) -> RunResults:
+        """Projette les décisions humaines sans modifier le résultat automatique."""
+        if run.status != "completed":
+            raise RunStateError("Les résultats ne sont disponibles qu'après le run.")
+        results = RunResults.model_validate(run.results)
+        results.reviews = self.reviews(run.id)
+        latest = {event.candidate_index: event for event in results.reviews}
+        results.review_revision = results.reviews[-1].id if results.reviews else 0
+        confirmed_left: set[int] = set()
+        confirmed_right: set[int] = set()
+        for index, event in latest.items():
+            candidate = results.decisions[index]
+            candidate.review = event
+            results.ambiguous -= 1
+            if event.action == "confirm":
+                results.matches += 1
+                confirmed_left.update(candidate.left)
+                confirmed_right.update(candidate.right)
+        if results.unmatched_left is not None:
+            results.unmatched_left = [
+                row for row in results.unmatched_left if row.line not in confirmed_left
+            ]
+        if results.unmatched_right is not None:
+            results.unmatched_right = [
+                row for row in results.unmatched_right if row.line not in confirmed_right
+            ]
+        return results
+
+    def review(self, run_id: UUID, request: ReviewRequest) -> ReviewEvent:
+        """Enregistre une décision humaine si la révision et les lignes sont compatibles."""
+        try:
+            run = self.session.scalars(
+                update(Run).where(Run.id == run_id).values(status=Run.status).returning(Run),
+                execution_options={"populate_existing": True},
+            ).one_or_none()
+            if run is None:
+                raise RunReferenceError("Run introuvable.")
+            if run.status != "completed":
+                raise RunStateError("Seul un run terminé peut être examiné.")
+            results = self.results(run)
+            if request.expected_revision != results.review_revision:
+                raise RunStateError("Les décisions ont changé. Actualisez le run.")
+            if request.candidate_index >= len(results.decisions):
+                raise RunReferenceError("Proposition introuvable.")
+            candidate = results.decisions[request.candidate_index]
+            if candidate.status != "ambiguous":
+                raise RunStateError("Seules les propositions ambiguës peuvent être examinées.")
+            if request.action == "confirm":
+                self._validate_confirmation(results, request.candidate_index)
+            event = RunReview(
+                run_id=run_id, candidate_index=request.candidate_index,
+                action=request.action, reason=request.reason,
+            )
+            self.session.add(event)
+            self.session.flush()
+            response = ReviewEvent.model_validate(event)
+            self.session.commit()
+        except (SQLAlchemyError, RunReferenceError, RunStateError):
+            self.session.rollback()
+            raise
+        return response
+
+    @staticmethod
+    def _validate_confirmation(results: RunResults, index: int) -> None:
+        candidate = results.decisions[index]
+        left, right = candidate.left_operations, candidate.right_operations
+        if (
+            results.unmatched_left is None or results.unmatched_right is None
+            or not left or not right
+            or tuple(row.line for row in left) != candidate.left
+            or tuple(row.line for row in right) != candidate.right
+        ):
+            raise RunStateError("Les données historiques ne permettent pas cette confirmation.")
+        RunRepository._validate_no_overlap(results, index)
+        if candidate.review is None or candidate.review.action != "confirm":
+            available_left = {row.line for row in results.unmatched_left}
+            available_right = {row.line for row in results.unmatched_right}
+            if (
+                not set(candidate.left) <= available_left
+                or not set(candidate.right) <= available_right
+            ):
+                raise RunStateError("Les lignes de cette proposition ne sont plus disponibles.")
+
+    @staticmethod
+    def _validate_no_overlap(results: RunResults, index: int) -> None:
+        candidate = results.decisions[index]
+        for other_index, other in enumerate(results.decisions):
+            if other_index == index:
+                continue
+            confirmed = other.status == "match" or (
+                other.review is not None and other.review.action == "confirm"
+            )
+            if confirmed and (set(candidate.left) & set(other.left)
+                              or set(candidate.right) & set(other.right)):
+                raise RunStateError("Une ligne est déjà utilisée par un rapprochement confirmé.")
 
     def list_runs(
         self,

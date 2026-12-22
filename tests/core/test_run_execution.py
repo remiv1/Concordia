@@ -4,7 +4,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+import csv
+from io import StringIO
+import json
 from pathlib import Path
+import re
+import sqlite3
 from threading import Barrier
 from typing import Any
 from unittest.mock import patch
@@ -17,7 +22,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from api_core.main import get_app
 from conf.database import Base, enable_foreign_keys, get_session, initialize_database
+from functions.export import serialize_export
 from models.contracts.model import ModelDocument
+from models.contracts.run import RunResults
 from models.database.bronze import Bronze
 from models.database.run import Run
 from models.database.silver import Silver
@@ -79,6 +86,238 @@ def _process(factory: sessionmaker[Session], location: str) -> None:
         expected = UUID(location.rsplit("/", 1)[-1])
         assert repository.claim_next() == expected
         repository.execute(expected)
+
+
+def _ambiguous_run(
+    client: TestClient, factory: sessionmaker[Session], payload: dict[str, str],
+) -> str:
+    with factory() as session:
+        model = deepcopy(SCENARIOS["model"])
+        del model["grouping"]
+        ModelRepository(session).update(ModelDocument.model_validate(model))
+        left = Bronze(side="left", data=[{"unites": 1}, {"unites": 1}], source_sha256="3" * 64)
+        right = Bronze(
+            side="right", data=[{"quantite": 1}, {"quantite": 1}], source_sha256="4" * 64,
+        )
+        session.add_all((left, right))
+        session.commit()
+        payload = {
+            **payload, "left_bronze_id": str(left.id), "right_bronze_id": str(right.id),
+        }
+    location = _enqueue(client, payload)
+    _process(factory, location)
+    assert client.get(f"{location}/results").json()["ambiguous"] == 4
+    return location
+
+
+def test_decisions_humaines_sont_tracees_et_restituees_dans_les_exports(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Les confirmations et rejets n'altèrent pas le résultat et le modèle automatiques."""
+    client, factory, payload = queue_api
+    location = _ambiguous_run(client, factory, payload)
+    run_id = UUID(location.rsplit("/", 1)[-1])
+    with factory() as session:
+        run = session.get(Run, run_id)
+        assert run is not None
+        automatic = deepcopy(run.results)
+        snapshot = deepcopy(run.model_snapshot)
+        document = deepcopy(SCENARIOS["model"])
+        del document["grouping"]
+        document["model"]["archived"] = True
+        ModelRepository(session).update(ModelDocument.model_validate(document))
+
+    confirmed = client.post(f"{location}/reviews", json={
+        "candidate_index": 0, "action": "confirm", "reason": "Facture vérifiée",
+        "expected_revision": 0,
+    })
+    assert confirmed.status_code == 201
+    first = confirmed.json()
+    assert first["created_at"].endswith("Z") or first["created_at"].endswith("+00:00")
+    stale = client.post(f"{location}/reviews", json={
+        "candidate_index": 1, "action": "reject", "expected_revision": 0,
+    })
+    assert stale.status_code == 409
+    overlap = client.post(f"{location}/reviews", json={
+        "candidate_index": 1, "action": "confirm", "expected_revision": first["id"],
+    })
+    assert overlap.status_code == 409
+    rejected = client.post(f"{location}/reviews", json={
+        "candidate_index": 1, "action": "reject", "reason": "Autre facture",
+        "expected_revision": first["id"],
+    })
+    assert rejected.status_code == 201
+    results = client.get(f"{location}/results").json()
+    assert (results["matches"], results["ambiguous"]) == (1, 2)
+    assert results["decisions"][0]["status"] == "ambiguous"
+    assert results["decisions"][0]["review"]["action"] == "confirm"
+    assert results["decisions"][1]["review"]["action"] == "reject"
+    assert [row["line"] for row in results["unmatched_left"]] == [2]
+    assert [row["line"] for row in results["unmatched_right"]] == [2]
+    assert [item["action"] for item in results["reviews"]] == ["confirm", "reject"]
+    assert results["review_revision"] == rejected.json()["id"]
+    assert client.get(f"{location}/model-snapshot").json() == snapshot
+
+    contract = RunResults.model_validate(results)
+    rows = json.loads(serialize_export(contract, "json"))
+    assert [row["status"] for row in rows] == ["match", "unmatched_left", "unmatched_right"]
+    history = json.loads(rows[0]["review_history"])
+    assert [item["action"] for item in history] == ["confirm", "reject"]
+    assert history[0]["left"] == [1]
+    assert history[0]["right"] == [1]
+    assert history[0]["automatic_status"] == "ambiguous"
+    assert history[0]["reason"] == "Facture vérifiée"
+    csv_rows = list(csv.DictReader(StringIO(serialize_export(contract, "csv").decode())))
+    assert json.loads(csv_rows[0]["review_history"]) == history
+    with sqlite3.connect(":memory:") as connection:
+        connection.executescript(serialize_export(contract, "sql").decode())
+        assert json.loads(connection.execute(
+            'SELECT review_history FROM reconciliation WHERE status = ?', ("match",)
+        ).fetchone()[0]) == history
+    with factory() as session:
+        run = session.get(Run, run_id)
+        assert run is not None
+        assert run.results == automatic
+        assert run.model_snapshot == snapshot
+
+    revised = client.post(f"{location}/reviews", json={
+        "candidate_index": 0, "action": "reject", "reason": "Correction",
+        "expected_revision": rejected.json()["id"],
+    })
+    assert revised.status_code == 201
+    after = client.get(f"{location}/results").json()
+    assert (after["matches"], after["ambiguous"]) == (0, 2)
+    assert len(after["unmatched_left"]) == len(after["unmatched_right"]) == 2
+    assert [item["action"] for item in after["reviews"]] == ["confirm", "reject", "reject"]
+    assert after["decisions"][0]["review"]["reason"] == "Correction"
+    rejected_rows = json.loads(serialize_export(RunResults.model_validate(after), "json"))
+    assert all(row["status"] != "match" for row in rejected_rows)
+    rejected_history = json.loads(rejected_rows[0]["review_history"])
+    assert [item["action"] for item in rejected_history] == ["confirm", "reject", "reject"]
+
+
+def test_decisions_humaines_controles_et_concurrence(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Les révisions obsolètes et les requêtes invalides ne changent pas le résultat."""
+    client, factory, payload = queue_api
+    pending = _enqueue(client, payload)
+    body = {"candidate_index": 0, "action": "confirm", "expected_revision": 0}
+    assert client.post(f"{pending}/reviews", json=body, headers={"Authorization": ""}).status_code == 401
+    assert client.post(f"{pending}/reviews", json=body).status_code == 409
+    _process(factory, pending)
+    assert client.post(f"{pending}/reviews", json=body).status_code == 409
+    location = _ambiguous_run(client, factory, payload)
+    assert client.post(f"{location}/reviews", json={**body, "candidate_index": 40}).status_code == 404
+    assert client.post(f"{location}/reviews", json={**body, "action": "autre"}).status_code == 422
+    assert client.post(f"{location}/reviews", json={**body, "reason": "x" * 2001}).status_code == 422
+    barrier = Barrier(2)
+
+    def submit(index: int) -> int:
+        barrier.wait()
+        return client.post(f"{location}/reviews", json={
+            **body, "candidate_index": index, "action": "reject",
+        }).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(submit, 0)
+        second = pool.submit(submit, 1)
+        assert sorted((first.result(timeout=5), second.result(timeout=5))) == [201, 409]
+    assert len(client.get(f"{location}/results").json()["reviews"]) == 1
+
+
+@pytest.mark.parametrize(("scenario", "expected"), [
+    ("groupes_concurrents", 201), ("match_et_ambigu", 409),
+])
+def test_decision_humaine_respecte_les_groupes_et_matchs_existants(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+    scenario: str, expected: int,
+) -> None:
+    """Une confirmation groupée conserve les lignes et ne chevauche pas un match automatique."""
+    client, factory, payload = queue_api
+    case = SCENARIOS["cases"][scenario]
+    with factory() as session:
+        document = deepcopy(SCENARIOS["model"])
+        if "group_match_threshold" in case:
+            document["grouping"]["decision_policy"]["thresholds"]["match"] = case[
+                "group_match_threshold"
+            ]
+            ModelRepository(session).update(ModelDocument.model_validate(document))
+        left = Bronze(side="left", data=case["left"], source_sha256="5" * 64)
+        right = Bronze(side="right", data=case["right"], source_sha256="6" * 64)
+        session.add_all((left, right))
+        session.commit()
+        payload = {**payload, "left_bronze_id": str(left.id), "right_bronze_id": str(right.id)}
+    location = _enqueue(client, payload)
+    _process(factory, location)
+    data = client.get(f"{location}/results").json()
+    index = next(i for i, decision in enumerate(data["decisions"])
+                 if decision["status"] == "ambiguous")
+    response = client.post(f"{location}/reviews", json={
+        "candidate_index": index, "action": "confirm", "expected_revision": 0,
+    })
+    assert response.status_code == expected
+    if expected == 201:
+        reviewed = RunResults.model_validate(client.get(f"{location}/results").json())
+        rows = json.loads(serialize_export(reviewed, "json"))
+        matched = [row for row in rows if row["status"] == "match"]
+        assert len(matched) == 2
+        assert {row["source_line_right"] for row in matched} == {"1", "2"}
+        assert len({row["group_id"] for row in matched}) == 1
+        assert len(reviewed.unmatched_right or []) == 2
+
+
+def test_confirmation_refuse_un_resultat_historique_incomplet(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Un candidat sans données sources complètes ne peut être confirmé."""
+    client, factory, payload = queue_api
+    location = _ambiguous_run(client, factory, payload)
+    with factory() as session:
+        run = session.get(Run, UUID(location.rsplit("/", 1)[-1]))
+        assert run is not None
+        assert run.results is not None
+        old = deepcopy(run.results)
+        old["unmatched_left"] = None
+        run.results = old
+        session.commit()
+    response = client.post(f"{location}/reviews", json={
+        "candidate_index": 0, "action": "confirm", "expected_revision": 0,
+    })
+    assert response.status_code == 409
+    assert "historiques" in response.json()["detail"]
+    assert client.get(f"{location}/results").json()["reviews"] == []
+
+
+def test_ui_enregistre_une_decision_humaine_sur_un_run_reel(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """L'atelier permet de confirmer une proposition et d'en afficher la trace."""
+    client, factory, payload = queue_api
+    location = _ambiguous_run(client, factory, payload)
+    run_id = location.rsplit("/", 1)[-1]
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+
+    def api(method: str, endpoint: str, **kwargs: Any) -> Any:
+        response = client.request(method, endpoint, **kwargs)
+        assert response.is_success, response.text
+        return response.json()
+
+    with app.test_client() as ui, patch("ui.api_ui.http.api_json", side_effect=api):
+        page = ui.get(f"/runs/{run_id}").get_data(as_text=True)
+        assert page.count("Confirmer ce rapprochement") == 4
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page)
+        assert csrf is not None
+        saved = ui.post(f"/runs/{run_id}/decisions/0/review", data={
+            "csrf": csrf.group(1), "revision": "0", "action": "confirm",
+            "reason": "Référence contrôlée",
+        })
+        assert saved.status_code == 303
+        updated = ui.get(f"/runs/{run_id}").get_data(as_text=True)
+        assert "Historique des décisions humaines" in updated
+        assert "Référence contrôlée" in updated
+        assert "Confirmée manuellement" in updated
+        assert "Ambiguïtés à traiter" in updated
 
 
 def test_run_publie_le_resultat_du_modele_fige(
@@ -527,6 +766,7 @@ def test_migration_conserve_les_runs_existants(tmp_path: Path) -> None:
     initialize_database(engine)
 
     assert "force" in {column["name"] for column in inspect(engine).get_columns("runs")}
+    assert "run_reviews" in inspect(engine).get_table_names()
     with engine.connect() as connection:
         row = connection.execute(text("SELECT id, status, force FROM runs")).one()
     assert tuple(row) == ("ancien", "pending", 0)

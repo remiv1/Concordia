@@ -56,6 +56,33 @@ def _row(
     return row
 
 
+def _attach_review_history(results: RunResults, rows: list[ExportRow]) -> list[str]:
+    if not results.reviews:
+        return []
+    anchors: dict[str, ExportRow] = {}
+    for row in rows:
+        line = row["source_line_left"]
+        if line is not None:
+            anchors.setdefault(line, row)
+    history: dict[str, list[dict[str, object]]] = {}
+    for event in results.reviews:
+        decision = results.decisions[event.candidate_index]
+        if not decision.left or str(decision.left[0]) not in anchors:
+            raise ExportError("Les données nécessaires à l'export des décisions sont absentes.")
+        line = str(decision.left[0])
+        history.setdefault(line, []).append({
+            "id": event.id, "candidate_index": event.candidate_index,
+            "action": event.action, "reason": event.reason,
+            "created_at": event.created_at.isoformat(),
+            "left": list(decision.left), "right": list(decision.right),
+            "automatic_status": decision.status, "automatic_reason": decision.reason,
+            "score": str(decision.score),
+        })
+    for line, events in history.items():
+        anchors[line]["review_history"] = json.dumps(events, ensure_ascii=False)
+    return ["review_history"]
+
+
 def prepare_export(results: RunResults) -> tuple[list[str], list[ExportRow]]:
     """Construit les lignes exportables sans inventer de paires dans les groupes N-M.
 
@@ -68,7 +95,8 @@ def prepare_export(results: RunResults) -> tuple[list[str], list[ExportRow]]:
 
     rows: list[ExportRow] = []
     for index, decision in enumerate(
-        (item for item in results.decisions if item.status == "match"), 1
+        (item for item in results.decisions if item.status == "match"
+         or (item.review is not None and item.review.action == "confirm")), 1
     ):
         left, right = decision.left_operations, decision.right_operations
         if (
@@ -92,7 +120,9 @@ def prepare_export(results: RunResults) -> tuple[list[str], list[ExportRow]]:
 
     rows.extend(_row("unmatched_left", None, None, op, None) for op in results.unmatched_left)
     rows.extend(_row("unmatched_right", None, None, None, op) for op in results.unmatched_right)
-    fixed = ["status", "group_id", "score", "source_line_left", "source_line_right"]
+    fixed = [
+        "status", "group_id", "score", "source_line_left", "source_line_right",
+    ] + _attach_review_history(results, rows)
     fields = sorted({key for row in rows for key in row if key not in fixed})
     columns = fixed + fields
     return columns, [{column: row.get(column) for column in columns} for row in rows]

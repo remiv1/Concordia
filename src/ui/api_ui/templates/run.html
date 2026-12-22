@@ -30,7 +30,7 @@
 {% if test_report %}
 <section class="panel padded report">
   <h2>Rapport de test</h2>
-  <p>Les candidats publiés incluent les décisions et les meilleurs diagnostics sous le seuil ; ils ne représentent pas nécessairement tous les candidats évalués.</p>
+  <p>Les indicateurs décrivent les décisions automatiques. Les candidats publiés incluent les décisions et les meilleurs diagnostics sous le seuil ; ils ne représentent pas nécessairement tous les candidats évalués.</p>
   <form class="actions" method="get" action="{{ url_for('runs.download_report', run_id=run.id) }}">
     <label for="report-format">Format du rapport</label>
     <select id="report-format" name="format">
@@ -58,13 +58,19 @@
 {% endif %}
 <div class="metrics">
   <div class="panel padded"><strong>{{ results.matches }}</strong><span>Concordances</span></div>
-  <div class="panel padded"><strong>{{ results.ambiguous }}</strong><span>Ambiguïtés</span></div>
+  <div class="panel padded"><strong>{{ results.ambiguous }}</strong><span>Ambiguïtés à traiter</span></div>
   <div class="panel padded"><strong>{{ (results.unmatched_left or [])|length + (results.unmatched_right or [])|length }}</strong><span>Sans rapprochement confirmé</span></div>
 </div>
 <section class="panel padded"><h2>Décisions</h2>
   {% for decision in decisions %}
     <details><summary>{{ decision_labels[decision.status] }} · {{ decision.score }} points
-      <span class="muted">Gauche {{ decision.left|join(', ') }} · Droite {{ decision.right|join(', ') }}</span></summary>
+      <span class="muted">Gauche {{ decision.left|join(', ') }} · Droite {{ decision.right|join(', ') }}</span>
+      {% if decision.review %} · {{ 'Confirmée manuellement' if decision.review.action == 'confirm' else 'Rejetée manuellement' }}{% endif %}</summary>
+      {% if decision.review %}
+        <p>Décision humaine : <strong>{{ 'Confirmée' if decision.review.action == 'confirm' else 'Rejetée' }}</strong>
+          · {{ decision.review.created_at }}</p>
+        {% if decision.review.reason %}<p>Justification : {{ decision.review.reason }}</p>{% endif %}
+      {% endif %}
       {% if decision.contributions is none %}<p>Détails des scores indisponibles.</p>
       {% elif decision.contributions %}
         <h3>Contributions au score</h3>
@@ -81,9 +87,29 @@
           <dl>{% for key, value in operation.data.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
         {% endfor %}
       {% endfor %}
+      {% if decision.status == 'ambiguous' and decision.candidate_index is not none %}
+        <form method="post" action="{{ url_for('runs.review_candidate', run_id=run.id, candidate_index=decision.candidate_index) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="revision" value="{{ results.get('review_revision', 0) }}">
+          <div class="field"><label for="reason-{{ decision.candidate_index }}">Justification facultative</label>
+            <textarea id="reason-{{ decision.candidate_index }}" name="reason" maxlength="2000" rows="2">{{ decision.review.reason or '' if decision.review else '' }}</textarea></div>
+          <div class="actions">
+            <button class="secondary" type="submit" name="action" value="confirm">Confirmer ce rapprochement</button>
+            <button class="secondary" type="submit" name="action" value="reject">Rejeter cette proposition</button>
+          </div>
+        </form>
+      {% endif %}
     </details>
   {% else %}<p class="muted">Aucune décision à afficher.</p>{% endfor %}
 </section>
+{% if results.get('reviews') %}
+<section class="panel padded"><h2>Historique des décisions humaines</h2>
+  <ol>{% for event in results.reviews %}
+    <li>Proposition {{ event.candidate_index + 1 }} · {{ 'Confirmée' if event.action == 'confirm' else 'Rejetée' }} · {{ event.created_at }}
+      {% if event.reason %} · {{ event.reason }}{% endif %}</li>
+  {% endfor %}</ol>
+</section>
+{% endif %}
 {% for label, operations in [('Gauche',results.unmatched_left),('Droite',results.unmatched_right)] %}
   {% if operations %}
   <section class="panel padded"><h2>Sans rapprochement confirmé · {{ label }}</h2>
