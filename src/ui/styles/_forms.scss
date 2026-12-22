@@ -141,7 +141,7 @@
   margin-bottom: .5rem;
 }
 .repeat-item .subtle {
-  background: white;
+  background: var(--white);
 }
 .scroll {
   overflow-x: auto;
@@ -164,16 +164,16 @@ th {
   padding: .2rem .65rem;
   font-size: .87rem;
   font-weight: 720;
-  background: #e6eef7;
-  color: #244e78;
+  background: var(--badge-bg);
+  color: var(--badge-text);
 }
 .badge.completed, .notice {
-  background: #dcf4ea;
-  color: #105341;
+  background: var(--notice-bg);
+  color: var(--notice-text);
 }
 .badge.failed, .alert {
-  background: #fce9ea;
-  color: #812639;
+  background: var(--alert-bg);
+  color: var(--alert-text);
 }
 .alert, .notice {
   padding: .8rem 1rem;

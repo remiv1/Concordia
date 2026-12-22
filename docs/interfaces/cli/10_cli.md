@@ -81,7 +81,7 @@ concordia run results "$RUN"
 concordia run results "$RUN" --output ./result.json
 ```
 
-`start` affiche l'UUID du run sans attendre sa fin. Le premier UUID Bronze désigne le côté gauche, le second le côté droit. Le Core fige la dernière version non archivée du modèle par défaut ; `--model-version` permet d'en demander une autre. `status` affiche le JSON du Core, y compris le motif si le statut est `failed`. `results` affiche le JSON détaillé sur stdout ou le copie dans un nouveau fichier sans écrasement. Tant que le statut n'est pas `completed`, la commande signale l'erreur sur stderr et ne crée aucun fichier.
+`start` affiche l'UUID du run sans attendre sa fin. Le premier UUID Bronze désigne le côté gauche, le second le côté droit. Le Core fige par défaut la dernière version utilisable et non archivée du modèle ; `--model-version` permet d'en demander une autre, qui doit aussi être non archivée et ne pas être `DRAFT`. Les runs acceptés avant l'archivage conservent leur modèle figé. `status` affiche le JSON du Core, y compris le motif si le statut est `failed`. `results` affiche le JSON détaillé sur stdout ou le copie dans un nouveau fichier sans écrasement. Tant que le statut n'est pas `completed`, la commande signale l'erreur sur stderr et ne crée aucun fichier.
 
 ### Lister, auditer, annuler ou relancer des runs
 
@@ -94,6 +94,8 @@ concordia run retry "$RUN"
 ```
 
 `ls` affiche une page JSON contenant `items`, `total`, `limit` et `offset`. Le filtre `--status` accepte uniquement `pending`, `running`, `completed` ou `failed`.
+
+Une relance est refusée si la version du modèle est archivée ; l'audit des résultats historiques reste disponible.
 
 `audit` rejoue les transformations du modèle associé au jeu Bronze et les compare au jeu Silver enregistré. La trace contient chaque ligne source, les opérations avant/après, la sortie recalculée et l'indicateur `matches_silver`. Sans `--output`, le JSON est affiché sur stdout. Avec `--output`, il est écrit dans un nouveau fichier sans écrasement.
 
@@ -216,11 +218,14 @@ La commande `concordia model template <répertoire>` crée un `model.yml` commen
 
 `concordia model update <fichier>` accepte un document YAML ou JSON complet dont `model.id` désigne un modèle existant. L'API correspondante est `PUT /model`. La commande affiche l'identifiant du modèle. La dernière version est déterminée par l'ordre numérique des trois composantes.
 
+Pour créer une successeure en vérifiant que la version de départ n'a pas changé, l'API accepte le paramètre facultatif `base_version` sur `PUT /model`. La requête échoue avec un conflit si cette version n'est plus la dernière ou si le document ne demande pas une nouvelle version. Cette vérification s'applique aussi avec `dry_run=true`.
+
 - `model_id` identifie le modèle logique ;
 - `version` identifie une révision de ce modèle ;
 - Le fichier devient la description déclarative de l'état/version souhaité.
-- Une version non archivée peut être modifiée sur place, avec un statut inchangé ou progressant dans l'ordre `DRAFT`, `TEST`, `SURVEY`, `AUTONOMOUS`. Elle peut être archivée par cette mise à jour.
-- Une version archivée ne peut pas être modifiée sur place, mais peut être suivie d'une nouvelle version non archivée. La version précédente est alors archivée automatiquement.
+- Une version non archivée qui n'est pas `AUTONOMOUS` peut être modifiée sur place, avec un statut inchangé ou progressant dans l'ordre `DRAFT`, `TEST`, `SURVEY`, `AUTONOMOUS`. Le contenu peut être modifié lors du passage à `AUTONOMOUS`.
+- Une version `AUTONOMOUS` est immuable : seule une requête identique ou son archivage sans autre modification est accepté.
+- Une version archivée ne peut pas être modifiée sur place, mais peut être suivie d'une nouvelle version non archivée. Une requête identique sur une version `AUTONOMOUS` archivée reste acceptée. La version précédente est archivée automatiquement lors de la création d'une nouvelle version.
 - Depuis `1.0.1`, seules les nouvelles versions `1.0.2` (MINEURE), `1.1.0` (MAJEURE) et `2.0.0` (VERSION) sont autorisées : un seul numéro augmente de 1 et les suivants sont remis à zéro.
 - Une version MINEURE conserve ou fait progresser le statut ; une version MAJEURE le conserve ou le fait régresser ; une nouvelle VERSION commence en `DRAFT`. Les transitions peuvent sauter des statuts.
 - Une version antérieure, un saut de numéro ou la création d'une version archivée sont refusés.

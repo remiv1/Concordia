@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from api_core.main import get_app
 from conf.database import get_session
-from models.contracts.model import ModelDocument
+from models.contracts.model import (
+    ModelDocument,
+    ModelStatus,
+    StatusTransitionKind,
+    validate_status_transition,
+)
 from models.database.model import Model, ModelVersion
 from repositories import model as model_repository
 
@@ -309,6 +314,33 @@ def test_model_routes_create_validate_and_dry_run(
 
 
 @pytest.mark.parametrize(
+    ("old_status", "new_status", "kind", "allowed"),
+    [
+        ("DRAFT", "TEST", "same", True),
+        ("TEST", "DRAFT", "same", False),
+        ("TEST", "SURVEY", "minor", True),
+        ("SURVEY", "TEST", "minor", False),
+        ("AUTONOMOUS", "TEST", "major", True),
+        ("TEST", "SURVEY", "major", False),
+        ("SURVEY", "TEST", "version", False),
+        ("SURVEY", "DRAFT", "major", True),
+    ],
+)
+def test_validation_centralisee_des_transitions(
+    old_status: ModelStatus,
+    new_status: ModelStatus,
+    kind: StatusTransitionKind,
+    allowed: bool,
+) -> None:
+    """La validation centrale couvre les transitions de statut indépendamment du dépôt."""
+    if allowed:
+        validate_status_transition(old_status, new_status, kind)
+    else:
+        with pytest.raises(ValueError):
+            validate_status_transition(old_status, new_status, kind)
+
+
+@pytest.mark.parametrize(
     ("old_status", "new_version", "new_status", "allowed"),
     [
         ("DRAFT", "1.0.0", "AUTONOMOUS", True),
@@ -390,6 +422,71 @@ def test_update_archived_versions_and_simulation(
         repository.update(ModelDocument.model_validate(document))
 
 
+@pytest.mark.parametrize("change", ["name", "metadata", "rules", "archive_and_name", "json_type"])
+def test_version_autonome_refuse_toute_modification(
+    document: dict[str, Any], model_session: Session, change: str,
+) -> None:
+    """Une version autonome ne peut pas être modifiée, même lors de son archivage."""
+    document["model"].update(id="autonome", status="AUTONOMOUS")
+    if change == "json_type":
+        document["test_report"] = {"enabled": 1}
+    repository = model_repository.ModelRepository(model_session)
+    repository.create(ModelDocument.model_validate(document))
+    changed = deepcopy(document)
+    if change in ("name", "archive_and_name"):
+        changed["model"]["name"] = "Autre nom"
+    if change == "archive_and_name":
+        changed["model"]["archived"] = True
+    elif change == "metadata":
+        changed["model"]["metadata"]["manager"] = "Autre responsable"
+    elif change == "rules":
+        changed["rules"][0]["operation"] = "autre_operation"
+    elif change == "json_type":
+        changed["test_report"]["enabled"] = True
+
+    with pytest.raises(model_repository.ModelUpdateError, match="AUTONOMOUS"):
+        repository.update(ModelDocument.model_validate(changed))
+    saved = model_session.get(ModelVersion, ("autonome", document["model"]["version"]))
+    assert saved is not None
+    assert saved.to_document() == ModelDocument.model_validate(document).model_dump(mode="json")
+
+
+def test_version_autonome_accepte_identique_archivage_et_successeur(
+    document: dict[str, Any], model_session: Session,
+) -> None:
+    """Une requête identique, l'archivage seul et une nouvelle version restent possibles."""
+    document["model"].update(id="autonome", status="AUTONOMOUS")
+    repository = model_repository.ModelRepository(model_session)
+    original = ModelDocument.model_validate(document)
+    repository.create(original)
+    assert repository.update(original) == "autonome"
+    document["model"]["archived"] = True
+    archived = ModelDocument.model_validate(document)
+    assert repository.update(archived) == "autonome"
+    assert repository.update(archived) == "autonome"
+    with pytest.raises(model_repository.ModelUpdateError, match="désarchivée"):
+        repository.update(original)
+    document["model"].update(version="0.2.0", status="DRAFT", archived=False, name="Successeur")
+    assert repository.update(ModelDocument.model_validate(document)) == "autonome"
+    previous = model_session.get(ModelVersion, ("autonome", "0.1.0"))
+    assert previous is not None
+    assert previous.archived
+
+
+def test_promotion_autonome_autorise_changement_de_contenu(
+    document: dict[str, Any], model_session: Session,
+) -> None:
+    """La dernière modification peut accompagner la promotion du modèle."""
+    document["model"].update(id="promotion", status="SURVEY")
+    repository = model_repository.ModelRepository(model_session)
+    repository.create(ModelDocument.model_validate(document))
+    document["model"].update(status="AUTONOMOUS", name="Nom définitif")
+    assert repository.update(ModelDocument.model_validate(document)) == "promotion"
+    saved = model_session.get(ModelVersion, ("promotion", "0.1.0"))
+    assert saved is not None
+    assert saved.name == "Nom définitif"
+
+
 def test_update_rolls_back_archiving_on_storage_error(
     document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -444,6 +541,61 @@ def test_update_route_errors_and_persistence(
             == ModelDocument.model_validate(document).model_dump(mode="json")
         previous = client.get("/model/model?version=0.1.0", headers=headers).json()
         assert previous["document"]["model"]["archived"] is True
+
+
+def test_creation_successeure_protegee_contre_une_version_obsolete(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La création conditionnelle ne modifie jamais la version existante ou concurrente."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    app = get_app()
+
+    def override_session() -> Iterator[Session]:
+        yield model_session
+
+    app.dependency_overrides[get_session] = override_session
+    document["model"].update(id="model", status="TEST", archived=True)
+    with TestClient(app, headers={"Authorization": "Bearer model-test-token"}) as client:
+        assert client.post("/model", json=document).status_code == 201
+        original = ModelDocument.model_validate(document).model_dump(mode="json")
+        document["model"].update(name="Ne doit pas remplacer")
+        same = client.put("/model?base_version=0.1.0", json=document)
+        assert same.status_code == 409
+        assert "nouvelle version" in same.json()["detail"]
+        document["model"].update(version="0.1.1", archived=False, name="Successeur")
+        simulated = client.put("/model?base_version=0.1.0&dry_run=true", json=document)
+        assert simulated.status_code == 200
+        assert client.get("/model/model").json()["document"] == original
+        assert client.put("/model?base_version=0.1.0", json=document).status_code == 200
+        document["model"]["name"] = "Modification concurrente interdite"
+        stale = client.put("/model?base_version=0.1.0", json=document)
+        assert stale.status_code == 409
+        assert "plus la dernière" in stale.json()["detail"]
+        assert client.get("/model/model").json()["document"]["model"]["name"] == "Successeur"
+        assert client.get("/model/model?version=0.1.0").json()["document"] == original
+
+
+def test_api_refuse_la_modification_d_une_version_autonome(
+    document: dict[str, Any], model_session: Session, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """L'API retourne un conflit et conserve la version autonome enregistrée."""
+    document["model"].update(id="autonome", status="AUTONOMOUS")
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    app = get_app()
+
+    def override_session() -> Iterator[Session]:
+        yield model_session
+
+    app.dependency_overrides[get_session] = override_session
+    headers = {"Authorization": "Bearer model-test-token"}
+    with TestClient(app, headers=headers) as client:
+        assert client.post("/model", json=document).status_code == 201
+        modified = deepcopy(document)
+        modified["model"]["name"] = "Modification interdite"
+        response = client.put("/model", json=modified)
+        assert response.status_code == 409
+        assert "AUTONOMOUS" in response.json()["detail"]
+        assert client.get("/model/autonome").json()["document"]["model"]["name"] == "Exemple"
 
 
 def test_creation_persists_generated_uuid(document: dict[str, Any], model_session: Session) -> None:
@@ -514,6 +666,7 @@ def test_creation_rolls_back_identity_when_version_insert_fails(
 ) -> None:
     """Une erreur de création de version ne laisse pas d'identité orpheline."""
     def fail_version(**_values: Any) -> None:
+        del _values
         raise SQLAlchemyError("Erreur de stockage")
 
     monkeypatch.setattr(model_repository, "ModelVersion", fail_version)

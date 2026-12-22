@@ -4,6 +4,8 @@
 
 L'interface Flask est indépendante du Core. Elle utilise HTMX pour filtrer et paginer les exécutions, actualiser un traitement en cours et modifier les formulaires sans recharger la page. Les formulaires fonctionnent aussi sans JavaScript.
 
+Le thème suit par défaut la préférence du système. Le sélecteur **Thème** permet de choisir « Clair » ou « Sombre » ; ce choix est conservé dans le navigateur. « Système » rétablit le suivi automatique. Sans JavaScript, l'interface suit toujours la préférence du système.
+
 ## Démarrer l'atelier
 
 Avec les services Core, Input et Output démarrés :
@@ -31,18 +33,17 @@ Les mêmes options fonctionnent avec Docker. Adapter les URL si les APIs sont h�
 
 Le build compile le SCSS et embarque la version verrouillée de HTMX. L'image exécute ces étapes automatiquement ; le navigateur charge les ressources depuis l'atelier, sans CDN.
 
-Les ressources JavaScript de `src/ui/api_ui/static` sont organisées autour de `ui.js` :
-`file-preview.js` analyse les fichiers d'exemple, `run-files.js` gère les fichiers
-d'exécution, `tabs.js` les onglets et `editor.js` les transitions, résumés et erreurs HTMX.
-Les écouteurs restent délégués pour fonctionner après les remplacements HTMX.
-Dans `src/ui/styles`, `ui.scss` assemble les partiels de base, formulaires, éditeur
-et adaptation mobile dans l'ordre de la cascade.
+Les ressources JavaScript de `src/ui/api_ui/static` sont organisées autour de `ui.js` : `file-preview.js` analyse les fichiers d'exemple, `run-files.js` gère les fichiers d'exécution, `tabs.js` les onglets et `editor.js` les transitions, résumés et erreurs HTMX. Les écouteurs restent délégués pour fonctionner après les remplacements HTMX. Dans `src/ui/styles`, `ui.scss` assemble les partiels de base, formulaires, éditeur et adaptation mobile dans l'ordre de la cascade.
 
 Le jeton des APIs reste côté serveur. L'atelier local ne gère pas les comptes : ne pas l'exposer publiquement. En cas de déploiement partagé, le placer derrière un proxy avec authentification et HTTPS, et activer `CONCORDIA_UI_HTTPS=true`. Flask-WTF vérifie le jeton CSRF de la session pour `POST`, `PUT`, `PATCH` et `DELETE`, y compris via HTMX. Sans jeton valide, l'atelier renvoie `403` avant d'appeler un service. Si le formulaire est resté ouvert plus d'une heure sans être actualisé, recharger la page pour obtenir un nouveau jeton.
 
 ## Construire et utiliser un modèle
 
 Dans **Modèles**, chaque carte regroupe les versions d'un même modèle. La version la plus récente est affichée directement ; les autres sont accessibles en dépliant **Autres versions**. Les statuts et les versions archivées restent visibles.
+
+Sur une carte, **Créer une nouvelle version** ouvre l'éditeur avec le contenu de la dernière version, même archivée ou autonome. Dans **Autres versions**, on peut aussi reprendre le contenu d'une version antérieure. Le numéro de version et la maturité proposés sont calculés à partir de la dernière version, même si le contenu provient d'une version antérieure. Ils restent modifiables selon les règles du Core. La nouvelle version n'est pas archivée. La vérification contrôle également la transition sans enregistrer ; si une autre version a été créée entre-temps, rouvrir le parcours depuis la bibliothèque. Les anciennes versions restent conservées.
+
+Une version archivée ou autonome s'ouvre en lecture seule. La dernière version autonome non archivée peut être archivée depuis cette vue ; une nouvelle version peut être créée depuis la version consultée.
 
 Dans **Modèles**, choisir **Créer un modèle**. L'assistant guide la saisie en huit étapes. Le fil d'étapes en haut de page permet de revenir à tout moment sur une étape déjà saisie ; chaque passage conserve le brouillon, y compris les sections non affichées.
 
@@ -59,7 +60,7 @@ Les colonnes des deux fichiers, les transformations et leurs étapes, les corres
 
 **Vérifier le modèle** est disponible à chaque étape ; en cas d'erreur, l'assistant ouvre l'étape concernée. **Enregistrer le modèle** se trouve à la dernière étape (et à chaque étape lors d'une modification). L'éditeur n'exige ni YAML ni JSON. Le passage d'une étape à l'autre est animé par un glissement, désactivé si le système demande de réduire les animations.
 
-Dans **Exécutions**, choisir un modèle et sa version pour afficher les deux sources, leurs descriptions et leurs zones de dépôt. La liste regroupe les versions non archivées sous chaque modèle, de la plus récente à la plus ancienne. Les fichiers CSV, Excel ou JSON sont transmis au lancement ; changer de modèle ou de version efface la sélection des fichiers. Sans JavaScript, valider le choix avec **Afficher les sources**. Ouvrir ensuite l'exécution pour suivre son état, examiner les décisions, auditer les deux sources ou télécharger le résultat en CSV, JSON ou SQL.
+Dans **Exécutions**, choisir un modèle et sa version pour afficher les deux sources, leurs descriptions et leurs zones de dépôt. La liste regroupe les versions utilisables non archivées sous chaque modèle, de la plus récente à la plus ancienne. Une version archivée ne peut pas être utilisée pour un nouveau run ou sa relance, mais ses résultats et audits restent consultables. Les fichiers CSV, Excel ou JSON sont transmis au lancement ; changer de modèle ou de version efface la sélection des fichiers. Sans JavaScript, valider le choix avec **Afficher les sources**. Ouvrir ensuite l'exécution pour suivre son état, examiner les décisions, auditer les deux sources ou télécharger le résultat en CSV, JSON ou SQL.
 
 Pour une exécution terminée dont le modèle figé était en état **TEST** ou **SURVEY**, le rapport activé présente les indicateurs sélectionnés sous forme de graphiques. Le téléchargement propose Markdown par défaut ou PDF. Les indicateurs portent sur les candidats publiés : décisions et meilleurs diagnostics sous le seuil, pas nécessairement tous les candidats évalués. L'utilisation d'une règle compte les candidats publiés pour lesquels son évaluation a été tentée, y compris lorsqu'elle n'était pas évaluable ; la part bloquante compte ceux dont une étape bloquante a arrêté l'évaluation. Lorsque les détails de score sont absents d'un ancien résultat, cette part est signalée comme indisponible.
 
@@ -95,6 +96,6 @@ Fournir les deux registres (un registre peut être vide). Une transformation re�
 
 ## États et audit
 
-L'annulation est possible tant que le run est en attente. Si le worker l'a déjà pris, l'API renvoie un conflit (409). La reprise remet un run échoué, y compris un run annulé, en attente avec le même modèle figé.
+L'annulation est possible tant que le run est en attente. Si le worker l'a déjà pris, l'API renvoie un conflit (409). La reprise remet un run échoué, y compris un run annulé, en attente avec le même modèle figé, à condition que sa version reste utilisable.
 
 Pour les résultats issus d'un run, l'audit rejoue le modèle figé à la soumission ; pour une préparation autonome, il utilise la version associée au jeu Silver et signale tout écart avec les données enregistrées. Les dates et décimaux de la trace sont sérialisés en texte pour préserver leur précision.

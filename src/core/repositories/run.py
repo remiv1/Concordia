@@ -120,6 +120,7 @@ class RunRepository:
                 if request.model_version is None
                 else self._model(request.model_id, request.model_version)
             )
+            self._ensure_usable_model(model)
             self._get_bronze(request.left_bronze_id, Side.LEFT)
             self._get_bronze(request.right_bronze_id, Side.RIGHT)
             run = Run(
@@ -180,18 +181,35 @@ class RunRepository:
         """Remet en attente un run échoué."""
         return self._transition(
             run_id, "failed", "Seul un run échoué peut être relancé.",
+            require_usable_model=True,
             status="pending", error=None, left_silver_id=None, right_silver_id=None, results=None,
         )
 
-    def _transition(self, run_id: UUID, expected: str, message: str, **values: object) -> Run:
+    def _transition(
+        self, run_id: UUID, expected: str, message: str, *,
+        require_usable_model: bool = False, **values: object,
+    ) -> Run:
         try:
+            statement = update(Run).where(Run.id == run_id, Run.status == expected)
+            if require_usable_model:
+                statement = statement.where(
+                    select(ModelVersion.model_id).where(
+                        ModelVersion.model_id == Run.model_id,
+                        ModelVersion.version == Run.model_version,
+                        ModelVersion.archived.is_(False),
+                        ModelVersion.status != "DRAFT",
+                    ).exists()
+                )
             run = self.session.scalars(
-                update(Run).where(Run.id == run_id, Run.status == expected)
-                .values(**values).returning(Run),
+                statement.values(**values).returning(Run),
                 execution_options={"populate_existing": True},
             ).one_or_none()
             if run is None:
-                self.get(run_id)
+                existing = self.get(run_id)
+                if require_usable_model and existing.status == expected:
+                    self._ensure_usable_model(self._model(
+                        existing.model_id, existing.model_version
+                    ))
                 raise RunStateError(message)
             self.session.commit()
         except (SQLAlchemyError, RunReferenceError, RunStateError):
@@ -302,15 +320,24 @@ class RunRepository:
             raise RunReferenceError("Version de modèle introuvable.")
         return model
 
+    @staticmethod
+    def _ensure_usable_model(model: ModelVersion) -> None:
+        if model.archived:
+            raise RunReferenceError("Une version archivée ne peut pas être utilisée pour un run.")
+        if model.status == "DRAFT":
+            raise RunReferenceError("Une version DRAFT ne peut pas être utilisée pour un run.")
+
     def _latest_active_model(self, model_id: str) -> ModelVersion:
         versions = self.session.scalars(
             select(ModelVersion).where(
-                ModelVersion.model_id == model_id, ModelVersion.archived.is_(False)
+                ModelVersion.model_id == model_id,
+                ModelVersion.archived.is_(False),
+                ModelVersion.status != "DRAFT",
             )
         )
         latest = max(versions, key=lambda version: version_key(version.version), default=None)
         if latest is None:
-            raise RunReferenceError("Aucune version non archivée pour ce modèle.")
+            raise RunReferenceError("Aucune version utilisable non archivée pour ce modèle.")
         return latest
 
     def _get_bronze(self, bronze_id: UUID, side: Side) -> Bronze:
@@ -361,6 +388,7 @@ class RunRepository:
         :raises RunPersistenceError: Si les jeux Silver ne peuvent pas être enregistrés
         """
         model = self._model(request.model_id, request.model_version)
+        self._ensure_usable_model(model)
         try:
             left = self._bronze(request.left, Side.LEFT)
             right = self._bronze(request.right, Side.RIGHT)

@@ -61,12 +61,15 @@ def update_model(
     document: ModelDocument,
     session: SessionDep,
     dry_run: bool = False,
+    base_version: str | None = None,
 ) -> dict[str, str | bool]:
     """Met à jour un modèle ou simule sa mise à jour."""
     if document.model.id is None:
         raise HTTPException(status_code=422, detail="L'identifiant du modèle est obligatoire.")
     try:
-        model_id = ModelRepository(session).update(document, dry_run=dry_run)
+        model_id = ModelRepository(session).update(
+            document, dry_run=dry_run, base_version=base_version,
+        )
     except ModelNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ModelUpdateError as error:

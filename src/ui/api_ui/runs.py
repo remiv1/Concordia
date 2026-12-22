@@ -47,7 +47,8 @@ def runs() -> str:
 def new_run() -> str:
     """Affiche le formulaire de lancement."""
     models = [
-        item for item in http.api_json("GET", "/model") if not item["archived"]
+        item for item in http.api_json("GET", "/model")
+        if not item["archived"] and item["status"] != "DRAFT"
     ]
     selected = None
     sources = None
@@ -85,6 +86,15 @@ def _selected_model(value: str) -> tuple[str, str]:
 def start_run() -> Response:
     """Importe les deux fichiers et lance une exécution."""
     model_id, version = _selected_model(request.form.get("model", ""))
+    models = [
+        item for item in http.api_json("GET", "/model")
+        if not item["archived"] and item["status"] != "DRAFT"
+    ]
+    if not any(
+        item["id"] == model_id and item["version"] == version
+        for item in models
+    ):
+        raise http.APIError(422, ["Choisissez une version de modèle utilisable."])
     if not all(name in request.files for name in ("left", "right")):
         raise http.APIError(422, ["Sélectionnez vos deux fichiers."])
     run_data = http.api_json("POST", "/run", json={

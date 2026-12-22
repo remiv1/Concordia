@@ -32,7 +32,7 @@ def document_fixture() -> ModelDocument:
             "name": "Rapprochement",
             "description": "",
             "version": "1.0.0",
-            "status": "DRAFT",
+            "status": "TEST",
             "archived": False,
             "metadata": {"manager": "", "author": "", "created_at": "", "updated_at": ""},
         },
@@ -190,6 +190,31 @@ def test_audit_bronze_compare_avec_silver_et_rejette_un_bronze_absent(
     assert audit["audits"][0]["matches_silver"] is True
     assert audit["audits"][0]["rows"][0]["output"]["normalise"] == "elodie"
     assert client.get(f"/run/bronze/{uuid4()}/audit").status_code == 404
+
+
+def test_archivage_refuse_la_preparation_mais_preserve_l_audit_historique(
+    run_client: tuple[TestClient, Session],
+    request_data: dict[str, Any],
+) -> None:
+    """Un audit Silver sans capture reste lisible après l'archivage du modèle."""
+    client, session = run_client
+    prepared = client.post("/run/transform", json=request_data)
+    assert prepared.status_code == 201
+    bronze_id = prepared.json()["left"]["bronze_id"]
+    model = session.get(ModelVersion, ("test-run", "1.0.0"))
+    assert model is not None
+    model.archived = True
+    session.commit()
+
+    response = client.post("/run/transform", json={
+        **request_data, "left": {"data": [{"nom": "Nouvelle donnée"}]},
+    })
+    assert response.status_code == 404
+    assert "archivée" in response.json()["detail"]
+    assert len(list(session.scalars(select(Bronze)))) == 2
+    audit = client.get(f"/run/bronze/{bronze_id}/audit")
+    assert audit.status_code == 200
+    assert audit.json()["audits"][0]["matches_silver"] is True
 
 
 def test_audit_n_aire_serialise_les_decimaux_et_verifie_le_silver(

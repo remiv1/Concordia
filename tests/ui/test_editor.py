@@ -1,22 +1,30 @@
 """Vérifie le parcours de création visuelle et le catalogue des opérations."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from copy import deepcopy
 from html.parser import HTMLParser
 from io import BytesIO
 import json
+from pathlib import Path
 from sys import modules
 from types import ModuleType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Table, create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from api_core.main import get_app
+from conf.database import get_session
 from functions.catalog import catalog
 from functions.transformation.dataset import DatasetTransformer
 from functions.reconciliation import Reconciler
 from models.contracts.model import ModelDocument
+from models.database.model import Model, ModelVersion
 from personalized.registry import functions, invoke
 from ui.api_ui import editor
 from ui.api_ui.main import create_app
@@ -194,6 +202,279 @@ def test_editeur_construit_un_modele_valide_avec_des_operations_personnalisees( 
         functions.cache_clear()
 
 
+def test_editeur_archive_un_modele_autonome_sans_changer_sa_date() -> None:
+    """L'éditeur ne modifie pas les métadonnées lors de l'archivage seul."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    document["model"].update(id="autonome", name="Autonome", status="AUTONOMOUS")
+    document["model"]["metadata"]["updated_at"] = "2020-01-01"
+    document["decision_policy"]["rules"] = [{"rule": "r", "weight": 100}]
+    saved: list[dict[str, Any]] = []
+
+    def api(method: str, endpoint: str, **kwargs: Any) -> Any:
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        if (method, endpoint) == ("GET", "/model/autonome"):
+            return {"document": deepcopy(document)}
+        if (method, endpoint) == ("PUT", "/model"):
+            saved.append(kwargs["json"])
+        return {"valid": True}
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        form = FormParser()
+        page = client.get("/models/edit?id=autonome").get_data(as_text=True)
+        assert "lecture seule" in page
+        assert 'value="archive"' in page
+        form.feed(page)
+        response = client.post("/models/edit", data={
+            **form.form, "editor_action": "archive", "/model/name": "Nom non autorisé",
+        })
+    assert response.status_code == 303
+    assert saved[0]["model"]["archived"] is True
+    assert saved[0]["model"]["name"] == "Autonome"
+    assert saved[0]["model"]["metadata"]["updated_at"] == "2020-01-01"
+
+
+def test_editeur_refuse_archivage_autonome_devenu_obsolete() -> None:
+    """Un archivage ouvert avant une nouvelle version ne modifie pas celle-ci."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    document["model"].update(id="exemple", name="Exemple", status="AUTONOMOUS")
+    latest = deepcopy(document)
+    latest["model"]["version"] = "1.0.1"
+
+    def api(method: str, endpoint: str, **kwargs: Any) -> Any:
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        assert (method, endpoint) == ("GET", "/model/exemple")
+        return {"document": deepcopy(document if "params" in kwargs else latest)}
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api) as mocked:
+        form = FormParser()
+        form.feed(client.get("/models/edit?id=exemple&version=1.0.0").get_data(as_text=True))
+        response = client.post("/models/edit", data={**form.form, "editor_action": "archive"})
+        assert "n&#39;est plus disponible" in response.get_data(as_text=True)
+        assert all(call.args[0] != "PUT" for call in mocked.call_args_list)
+
+
+@pytest.mark.parametrize(("status", "archived"), [
+    ("TEST", True), ("AUTONOMOUS", False), ("AUTONOMOUS", True),
+])
+def test_editeur_consulte_les_versions_immuables_sans_les_modifier(
+    status: str, archived: bool,
+) -> None:
+    """Les champs restent consultables et les mutations soumises sont refusées."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    document["model"].update(id="exemple", name="Original", status=status, archived=archived)
+    document["sources"]["left"]["fields"] = [{"name": "titre", "type": "string"}]
+
+    def api(method: str, endpoint: str, **kwargs: Any) -> Any: # pylint: disable=W0613
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        assert (method, endpoint) == ("GET", "/model/exemple")
+        return {"document": deepcopy(document)}
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api) as mocked:
+        page = client.get("/models/edit?id=exemple")
+        html = page.get_data(as_text=True)
+        assert "lecture seule" in html
+        assert 'value="Original" readonly' in html
+        assert 'name="/model/status"  disabled' in html
+        assert 'value="save"' not in html
+        assert ('value="archive"' in html) == (status == "AUTONOMOUS" and not archived)
+        assert "/models/new-version?id=exemple&amp;version=1.0.0" in html
+        form = FormParser()
+        form.feed(html)
+        response = client.post("/models/edit", data={
+            **form.form, "editor_action": "step:2", "/model/name": "Altéré",
+        })
+        columns = response.get_data(as_text=True)
+        assert 'data-column-rows=' not in columns
+        assert 'value="titre" checked disabled' in columns
+        form = FormParser()
+        form.feed(columns)
+        response = client.post("/models/edit", data={**form.form, "editor_action": "step:0"})
+        assert 'value="Original" readonly' in response.get_data(as_text=True)
+        form = FormParser()
+        form.feed(response.get_data(as_text=True))
+        response = client.post("/models/edit", data={
+            **form.form, "editor_action": "save", "/model/name": "Altéré",
+        })
+        assert response.status_code == 409
+        assert "lecture seule" in response.get_data(as_text=True)
+        assert all(call.args[0] != "PUT" for call in mocked.call_args_list)
+
+
+@pytest.mark.parametrize(("status", "archived"), [("TEST", True), ("AUTONOMOUS", False)])
+def test_atelier_prepare_et_enregistre_une_nouvelle_version(status: str, archived: bool) -> None:
+    """Le parcours préremplit la successeure sans modifier la version de départ."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    document["model"].update(
+        id="exemple", name="Exemple", version="1.2.3", status=status, archived=archived,
+    )
+    document["decision_policy"]["rules"] = [{"rule": "r", "weight": 100}]
+    initial = deepcopy(document)
+    writes: list[dict[str, Any]] = []
+
+    def api(method: str, endpoint: str, **kwargs: Any) -> Any:
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        if (method, endpoint) == ("GET", "/model/exemple"):
+            return {"document": deepcopy(document)}
+        if (method, endpoint) == ("PUT", "/model"):
+            writes.append(kwargs)
+        return {"valid": True}
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        response = client.get("/models/new-version?id=exemple")
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert "Créer une nouvelle version" in html
+        assert "À partir de la version 1.2.3" in html
+        form = FormParser()
+        form.feed(html)
+        assert form.form["/model/version"] == ["1.2.4"]
+        assert form.form["/model/status"] == [status]
+        assert form.form["/model/archived"] == ["false"]
+        validation = client.post("/models/edit", data={**form.form, "editor_action": "validate"})
+        assert "Le modèle est valide." in validation.get_data(as_text=True)
+        form = FormParser()
+        form.feed(validation.get_data(as_text=True))
+        saved = client.post("/models/edit", data={**form.form, "editor_action": "save"})
+        assert saved.status_code == 303
+        assert saved.headers["Location"] == "/models"
+
+    assert writes[0]["params"] == {"base_version": "1.2.3", "dry_run": True}
+    assert writes[1]["params"] == {"base_version": "1.2.3"}
+    assert writes[1]["json"]["model"]["version"] == "1.2.4"
+    assert writes[1]["json"]["model"]["archived"] is False
+    assert writes[1]["json"]["decision_policy"] == initial["decision_policy"]
+    assert document == initial
+
+
+def test_atelier_affiche_le_conflit_de_version_sans_perdre_le_brouillon() -> None:
+    """Une version concurrente refuse l'enregistrement et conserve la saisie."""
+    from ui.api_ui.http import APIError
+
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    document["model"].update(id="exemple", name="Exemple", status="TEST")
+    document["decision_policy"]["rules"] = [{"rule": "r", "weight": 100}]
+
+    def api(method: str, endpoint: str, **kwargs: Any) -> Any: # pylint: disable=W0613
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        if (method, endpoint) == ("GET", "/model/exemple"):
+            return {"document": deepcopy(document)}
+        if (method, endpoint) == ("PUT", "/model"):
+            raise APIError(409, ["La version de départ n'est plus la dernière."])
+        return {"valid": True}
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        form = FormParser()
+        form.feed(client.get("/models/new-version?id=exemple").get_data(as_text=True))
+        response = client.post("/models/edit", data={
+            **form.form, "/model/name": "Nom saisi", "editor_action": "save",
+        })
+        html = response.get_data(as_text=True)
+        assert "La version de départ n&#39;est plus la dernière." in html
+        assert 'value="Nom saisi"' in html
+        assert "À partir de la version 1.0.0" in html
+
+
+@pytest.mark.parametrize(("status", "archived"), [("TEST", True), ("AUTONOMOUS", False)])
+def test_creation_de_version_ui_et_core(
+    status: str, archived: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La vérification puis l'enregistrement UI conservent l'historique dans le Core."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "test-token")
+    engine = create_engine(
+        "sqlite+pysqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+    )
+    cast(Table, Model.__table__).create(engine)
+    cast(Table, ModelVersion.__table__).create(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    core = get_app()
+
+    def override_session() -> Iterator[Session]:
+        with sessions() as session:
+            yield session
+
+    core.dependency_overrides[get_session] = override_session
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    fixture = Path(__file__).parents[1] / "fixtures" / "reconciliation" / "cases.json"
+    document = json.loads(fixture.read_text(encoding="utf-8"))["model"]
+    document["model"].update(status=status, archived=archived)
+    try:
+        with TestClient(core, headers={"Authorization": "Bearer test-token"}) as backend:
+            assert backend.post("/model", json=document).status_code == 201
+            original = backend.get("/model/colis-lots").json()["document"]
+
+            def api(method: str, endpoint: str, **kwargs: Any) -> Any:
+                response = backend.request(method, endpoint, **kwargs)
+                assert response.is_success, response.text
+                return response.json()
+
+            with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+                library = client.get("/models").get_data(as_text=True)
+                assert "/models/new-version?id=colis-lots" in library
+                form = FormParser()
+                form.feed(client.get("/models/new-version?id=colis-lots").get_data(as_text=True))
+                version = "1.1.0" if status == "AUTONOMOUS" else "1.0.1"
+                next_status = "DRAFT" if status == "AUTONOMOUS" else status
+                moved = client.post("/models/edit", data={
+                    **form.form, "editor_action": "step:1",
+                    "/model/version": version, "/model/status": next_status,
+                    "/model/name": "Nom de la version récente",
+                })
+                form = FormParser()
+                form.feed(moved.get_data(as_text=True))
+                returned = client.post("/models/edit", data={**form.form, "editor_action": "step:0"})
+                form = FormParser()
+                form.feed(returned.get_data(as_text=True))
+                assert form.form["/model/version"] == [version]
+                assert form.form["/model/status"] == [next_status]
+                checked = client.post("/models/edit", data={
+                    **form.form, "editor_action": "validate",
+                })
+                assert "Le modèle est valide." in checked.get_data(as_text=True)
+                assert backend.get("/model/colis-lots").json()["document"] == original
+                form = FormParser()
+                form.feed(checked.get_data(as_text=True))
+                saved = client.post("/models/edit", data={**form.form, "editor_action": "save"})
+                assert saved.status_code == 303
+            latest = backend.get("/model/colis-lots").json()["document"]
+            previous = backend.get("/model/colis-lots?version=1.0.0").json()["document"]
+            assert latest["model"]["version"] == version
+            assert latest["model"]["status"] == next_status
+            assert latest["model"]["archived"] is False
+            original["model"]["archived"] = True
+            assert previous == original
+            with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+                library = client.get("/models").get_data(as_text=True)
+                assert "/models/new-version?id=colis-lots&amp;version=1.0.0" in library
+                old = client.get("/models/new-version?id=colis-lots&version=1.0.0")
+                html = old.get_data(as_text=True)
+                assert f"Contenu repris de la version 1.0.0 ; la dernière version est {version}." in html
+                form = FormParser()
+                form.feed(html)
+                assert form.form["/model/name"] == [original["model"]["name"]]
+                assert form.form["/model/status"] == [next_status]
+                successor = version.rsplit(".", 1)[0] + ".1" if version == "1.1.0" else "1.0.2"
+                assert form.form["/model/version"] == [successor]
+                saved = client.post("/models/edit", data={**form.form, "editor_action": "save"})
+                assert saved.status_code == 303
+            latest = backend.get("/model/colis-lots").json()["document"]
+            assert latest["model"]["version"] == successor
+            assert latest["model"]["name"] == original["model"]["name"]
+            assert backend.get("/model/colis-lots?version=1.0.0").json()["document"] == original
+    finally:
+        core.dependency_overrides.clear()
+        engine.dispose()
+
+
 @pytest.mark.parametrize(
     ("method", "token"),
     [("POST", ""), ("POST", "invalide"), ("PUT", ""), ("PATCH", ""), ("DELETE", "")],
@@ -227,8 +508,10 @@ def test_atelier_importe_et_lance_un_run_sans_saisir_d_identifiants() -> None:
         calls.append((service, endpoint, kwargs))
         if method == "GET":
             return [
-                {"id": "test", "version": "1.0.0", "name": "Titres", "archived": False},
-                {"id": "test", "version": "2.0.0", "name": "Titres", "archived": False},
+                {"id": "test", "version": "1.0.0", "name": "Titres",
+                 "status": "TEST", "archived": False},
+                {"id": "test", "version": "2.0.0", "name": "Titres",
+                 "status": "SURVEY", "archived": False},
             ]
         if service == "input":
             return {"id": left if kwargs["json"]["metadata"]["side"] == "left" else right}
@@ -245,11 +528,55 @@ def test_atelier_importe_et_lance_un_run_sans_saisir_d_identifiants() -> None:
             "right": (BytesIO(b'[{"libelle":"bonjour"}]'), "droite.json"),
         }, headers={"HX-Request": "true"})
     assert result.headers["HX-Redirect"] == f"/runs/{run_id}"
-    assert [call[2]["json"]["metadata"]["format_file"] for call in calls[1:3]] == ["csv", "json"]
+    input_calls = [call for call in calls if call[1] == "/input/submit"]
+    assert [call[2]["json"]["metadata"]["format_file"] for call in input_calls] == ["csv", "json"]
     assert calls[-1] == ("core", "/run", {"json": {
         "model_id": "test", "model_version": "1.0.0",
         "left_bronze_id": left, "right_bronze_id": right,
     }})
+
+
+@pytest.mark.parametrize(("status", "archived"), [("DRAFT", False), ("TEST", True)])
+def test_atelier_refuse_un_modele_inutilisable(status: str, archived: bool) -> None:
+    """Le formulaire et l'action POST excluent les versions DRAFT ou archivées."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    models = [
+        {
+            "id": "brouillon",
+            "version": "1.0.0",
+            "name": "Brouillon",
+            "status": status,
+            "archived": archived,
+        },
+        {
+            "id": "utilisable",
+            "version": "1.0.0",
+            "name": "Utilisable",
+            "status": "TEST",
+            "archived": False,
+        },
+    ]
+    calls: list[tuple[str, str]] = []
+
+    def api(method: str, endpoint: str, service: str = "core", **kwargs: Any) -> Any: # pylint: disable=W0613
+        calls.append((method, endpoint))
+        return models
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        page = client.get("/runs/new")
+        assert "brouillon" not in page.get_data(as_text=True)
+        form = FormParser()
+        form.feed(page.get_data(as_text=True))
+        result = client.post("/runs/new", data={
+            "csrf": form.form["csrf"],
+            "model": '["brouillon", "1.0.0"]',
+            "left": (BytesIO(b"a\n1\n"), "gauche.csv"),
+            "right": (BytesIO(b"a\n1\n"), "droite.csv"),
+        })
+
+    assert result.status_code == 422
+    assert "utilisable" in result.get_data(as_text=True)
+    assert all(endpoint != "/run" for _, endpoint in calls)
 
 
 def test_atelier_regroupe_les_versions_des_modeles() -> None:

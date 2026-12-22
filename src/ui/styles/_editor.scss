@@ -77,8 +77,8 @@ $slide: 2.5rem;
     color: var(--ink);
   }
   .current .step-number {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--button);
+    border-color: var(--button);
     color: white;
   }
 }
@@ -170,7 +170,7 @@ $slide: 2.5rem;
   justify-items: center;
   gap: .2rem;
   padding: 1.6rem 1rem;
-  border: 2px dashed #99b1bc;
+  border: 2px dashed var(--input-border);
   border-radius: .7rem;
   background: var(--white);
   cursor: pointer;
@@ -180,7 +180,7 @@ $slide: 2.5rem;
 
   &:hover, &.dragging {
     border-color: var(--accent);
-    background: #f0f9f8;
+    background: var(--drop-hover);
   }
   &:focus-within {
     outline: 3px solid #148c90;

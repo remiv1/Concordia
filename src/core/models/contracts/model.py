@@ -29,6 +29,29 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ModelStatus = Literal["DRAFT", "TEST", "SURVEY", "AUTONOMOUS"]
 MODEL_STATUSES: tuple[ModelStatus, ...] = get_args(ModelStatus)
+StatusTransitionKind = Literal["same", "minor", "major", "version"]
+
+
+def validate_status_transition(
+    old_status: str,
+    new_status: str,
+    kind: StatusTransitionKind,
+) -> None:
+    """Valide une transition de statut lors d'une mise à jour de modèle.
+
+    :param old_status: Statut courant de la version.
+    :param new_status: Statut demandé pour la mise à jour.
+    :param kind: Nature de la transition de version.
+    :raises ValueError: Si la transition de statut est interdite.
+    """
+    old = MODEL_STATUSES.index(old_status)
+    new = MODEL_STATUSES.index(new_status)
+    if kind == "version" and new_status != "DRAFT":
+        raise ValueError("Une nouvelle VERSION doit commencer en DRAFT.")
+    if kind in ("same", "minor") and new < old:
+        raise ValueError("Le statut ne peut pas régresser sur cette version.")
+    if kind == "major" and new > old:
+        raise ValueError("Le statut ne peut pas progresser en version majeure.")
 
 
 class Contract(BaseModel):

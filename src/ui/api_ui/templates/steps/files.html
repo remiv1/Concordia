@@ -4,7 +4,7 @@
   {% set side = node.path.rsplit('/', 1)[-1] %}
   <div class="panel padded source-card" data-file-card="{{ side }}">
     <h3>Côté {{ label|lower }}</h3>
-    <label class="dropzone" data-dropzone="{{ side }}">
+    {% if not read_only %}<label class="dropzone" data-dropzone="{{ side }}">
       <input class="visually-hidden" type="file" accept=".csv,.txt,.tsv,.json,text/csv,application/json" data-file-side="{{ side }}">
       <span class="dropzone-title">Déposez un fichier CSV ou JSON</span>
       <span class="muted small">ou cliquez pour le choisir</span>
@@ -12,7 +12,7 @@
     <output class="file-status" data-file-status="{{ side }}" aria-live="polite">
       <noscript>Activez JavaScript pour analyser un fichier dans votre navigateur.</noscript>
     </output>
-    <div><button class="subtle danger" type="button" data-file-clear="{{ side }}" hidden>Oublier ce fichier</button></div>
+    <div><button class="subtle danger" type="button" data-file-clear="{{ side }}" hidden>Oublier ce fichier</button></div>{% endif %}
     <div class="fields">{% for name, child in node.children %}{{ render(child, 'Nom de la source' if name == 'Nom' else name) }}{% endfor %}</div>
   </div>
   {% endfor %}

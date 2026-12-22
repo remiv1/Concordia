@@ -16,6 +16,7 @@ Les erreurs métier associées sont :class:`ModelAlreadyExistsError`,
 """
 from __future__ import annotations
 
+import json
 from uuid import uuid4
 from typing import Any, cast
 
@@ -23,7 +24,11 @@ from sqlalchemy import CursorResult, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from models.contracts.model import MODEL_STATUSES, ModelDocument
+from models.contracts.model import (
+    ModelDocument,
+    StatusTransitionKind,
+    validate_status_transition,
+)
 from models.database.model import Model, ModelVersion, version_key
 
 
@@ -63,6 +68,24 @@ def _version_values(document: ModelDocument) -> dict[str, Any]:
     }
 
 
+def _validate_same_version(current: ModelVersion, document: ModelDocument) -> None:
+    if current.status == "AUTONOMOUS":
+        saved = current.to_document()
+        incoming = document.model_dump(mode="json")
+        incoming["model"]["archived"] = current.archived
+        if json.dumps(saved, sort_keys=True) != json.dumps(incoming, sort_keys=True):
+            raise ModelUpdateError("Une version AUTONOMOUS ne peut pas être modifiée.")
+        if current.archived and not document.model.archived:
+            raise ModelUpdateError("Une version archivée ne peut pas être désarchivée.")
+        return
+    if current.archived:
+        raise ModelUpdateError("Une version archivée ne peut pas être modifiée.")
+    try:
+        validate_status_transition(current.status, document.model.status, "same")
+    except ValueError as error:
+        raise ModelUpdateError(str(error)) from error
+
+
 def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
     """Vérifie si le document constitue une transition vers une nouvelle version.
 
@@ -79,13 +102,8 @@ def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
     info = document.model
     old = version_key(current.version)
     new = version_key(info.version)
-    old_status = MODEL_STATUSES.index(current.status)
-    new_status = MODEL_STATUSES.index(info.status)
     if new == old:
-        if current.archived:
-            raise ModelUpdateError("Une version archivée ne peut pas être modifiée.")
-        if new_status < old_status:
-            raise ModelUpdateError("Le statut ne peut pas régresser sur cette version.")
+        _validate_same_version(current, document)
         return False
     minor = (old[0], old[1], old[2] + 1)
     major = (old[0], old[1] + 1, 0)
@@ -94,12 +112,17 @@ def _is_new_version(current: ModelVersion, document: ModelDocument) -> bool:
         raise ModelUpdateError("L'incrément de version est invalide.")
     if info.archived:
         raise ModelUpdateError("Une nouvelle version ne peut pas être archivée.")
-    if new == minor and new_status < old_status:
-        raise ModelUpdateError("Le statut ne peut pas régresser en version mineure.")
-    if new == major and new_status > old_status:
-        raise ModelUpdateError("Le statut ne peut pas progresser en version majeure.")
-    if new == version and info.status != "DRAFT":
-        raise ModelUpdateError("Une nouvelle VERSION doit commencer en DRAFT.")
+    kind: StatusTransitionKind
+    if new == minor:
+        kind = "minor"
+    elif new == major:
+        kind = "major"
+    else:
+        kind = "version"
+    try:
+        validate_status_transition(current.status, info.status, kind)
+    except ValueError as error:
+        raise ModelUpdateError(str(error)) from error
     return True
 
 
@@ -168,13 +191,17 @@ class ModelRepository:
             raise
         return model_id
 
-    def update(self, document: ModelDocument, dry_run: bool = False) -> str:
+    def update(
+        self, document: ModelDocument, dry_run: bool = False, base_version: str | None = None,
+    ) -> str:
         """Met à jour la dernière version ou crée sa successeure.
 
         :param document: Document décrivant la version souhaitée
         :type document: ModelDocument
         :param dry_run: Annule les modifications après vérification
         :type dry_run: bool
+        :param base_version: Dernière version attendue pour créer une successeure
+        :type base_version: str | None
         :returns: Identifiant du modèle
         :rtype: str
         :raises ModelNotFoundError: Si le modèle n'existe pas
@@ -196,6 +223,13 @@ class ModelRepository:
             if not versions:
                 raise ModelUpdateError("Le modèle ne possède aucune version.")
             current = max(versions, key=lambda item: version_key(item.version))
+            if base_version is not None:
+                if current.version != base_version:
+                    raise ModelUpdateError(
+                        "La version de départ n'est plus la dernière. Ouvrez à nouveau le modèle."
+                    )
+                if info.version == base_version:
+                    raise ModelUpdateError("Choisissez une nouvelle version.")
             if _is_new_version(current, document):
                 current.archived = True
                 self.session.add(ModelVersion(

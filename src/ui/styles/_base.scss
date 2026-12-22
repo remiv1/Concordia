@@ -9,7 +9,50 @@
   --dark: #132d39;
   --white: #fff;
   --red: #912d3b;
+  --page: #f5f8fa;
+  --input-border: #99b1bc;
+  --hover: #deeeee;
+  --button: #06696c;
+  --button-hover: #045358;
+  --drop-hover: #f0f9f8;
+  --badge-bg: #e6eef7;
+  --badge-text: #244e78;
+  --notice-bg: #dcf4ea;
+  --notice-text: #105341;
+  --alert-bg: #fce9ea;
+  --alert-text: #812639;
   font: 16px/1.5 system-ui, sans-serif;
+}
+@mixin dark-palette {
+  color-scheme: dark;
+  --ink: #e5eef1;
+  --muted: #b7c9d0;
+  --faint: #243941;
+  --line: #506a74;
+  --accent: #80dfd3;
+  --dark: #0c202a;
+  --white: #1a2c34;
+  --red: #ffabb7;
+  --page: #101e25;
+  --input-border: #78909a;
+  --hover: #324e55;
+  --button: #12645e;
+  --button-hover: #0b514d;
+  --drop-hover: #29444a;
+  --badge-bg: #30455d;
+  --badge-text: #d3e6ff;
+  --notice-bg: #204e40;
+  --notice-text: #c2f5dc;
+  --alert-bg: #5b3039;
+  --alert-text: #ffd9df;
+}
+:root[data-theme="dark"] {
+  @include dark-palette;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    @include dark-palette;
+  }
 }
 *, *::before, *::after {
   box-sizing: border-box;
@@ -17,7 +60,7 @@
 body {
   margin: 0;
   color: var(--ink);
-  background: #f5f8fa;
+  background: var(--page);
 }
 a {
   color: var(--accent);
@@ -35,7 +78,7 @@ a:hover {
   top: -4rem;
   left: 1rem;
   padding: .5rem;
-  background: white;
+  background: var(--white);
   z-index: 3;
 
   &:focus {
@@ -70,6 +113,23 @@ a:hover {
   margin-left: auto;
   color: #bed6df;
   font-size: .85rem;
+}
+.theme-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  font-size: .85rem;
+}
+.theme-control[hidden] {
+  display: none;
+}
+.theme-control select {
+  width: auto;
+  padding: .3rem .5rem;
+}
+.theme-warning {
+  color: #ffccd3;
 }
 .container {
   width: min(1120px, calc(100% - 2rem));
@@ -162,14 +222,14 @@ a:hover {
 }
 .primary {
   color: white;
-  background: var(--accent);
+  background: var(--button);
 }
 .primary:hover {
-  background: #045358;
+  background: var(--button-hover);
 }
 .secondary {
   color: var(--accent);
-  background: white;
+  background: var(--white);
   border-color: var(--line);
 }
 .subtle {
@@ -178,7 +238,7 @@ a:hover {
   padding: .3rem .6rem;
 }
 .secondary:hover, .subtle:hover {
-  background: #deeeee;
+  background: var(--hover);
 }
 .danger {
   color: var(--red);
@@ -189,9 +249,9 @@ label, legend {
 }
 select, input:not([type=hidden]), textarea {
   color: var(--ink);
-  background: white;
+  background: var(--white);
   font: inherit;
-  border: 1px solid #99b1bc;
+  border: 1px solid var(--input-border);
   border-radius: .45rem;
   padding: .45rem .6rem;
   width: 100%;

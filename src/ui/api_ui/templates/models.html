@@ -9,12 +9,14 @@
   <article class="panel padded"><p class="eyebrow">Version {{ model.version }}</p>
     <h2>{{ model.name }}</h2><p class="muted">{{ 'Archivé' if model.archived else choice_labels.get(model.status, model.status) }}</p>
     <a href="{{ url_for('models.edit_model', id=model.id, version=model.version) }}">Ouvrir le modèle →</a>
+    <p><a href="{{ url_for('models.new_version', id=model.id) }}">Créer une nouvelle version →</a></p>
     <p class="muted">{{ versions|length }} version{{ 's' if versions|length > 1 else '' }}</p>
     {% if versions|length > 1 %}
     <details><summary>Autres versions</summary>
       {% for version in versions[1:] %}
       <p><a href="{{ url_for('models.edit_model', id=version.id, version=version.version) }}">Version {{ version.version }}</a>
-        <span class="muted"> · {{ 'Archivé' if version.archived else choice_labels.get(version.status, version.status) }}</span></p>
+        <span class="muted"> · {{ 'Archivé' if version.archived else choice_labels.get(version.status, version.status) }}</span>
+        · <a href="{{ url_for('models.new_version', id=version.id, version=version.version) }}">Créer à partir de cette version</a></p>
       {% endfor %}
     </details>
     {% endif %}

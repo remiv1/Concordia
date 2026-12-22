@@ -6,8 +6,12 @@
 <a class="back" href="{{ url_for('models.models') }}">← Modèles</a>
 <div class="hero">
   <div><p class="eyebrow">Atelier de modèles</p>
-    <h1>{{ 'Modifier un modèle' if editing else 'Créer un modèle' }}</h1>
+    <h1>{{ 'Consulter le modèle' if read_only else ('Créer une nouvelle version' if base_version is not none else ('Modifier un modèle' if editing else 'Créer un modèle')) }}</h1>
     <p>{{ document.model.name or 'Nouveau modèle' }}</p>
+    {% if read_only %}
+      <p>Cette version est en lecture seule.</p>
+      <a href="{{ url_for('models.new_version', id=document.model.id, version=document.model.version) }}">Créer une version à partir de celle-ci →</a>
+    {% endif %}
   </div>
 </div>
 <form class="wizard" action="{{ url_for('models.submit_model') }}" method="post"
@@ -41,6 +45,10 @@
       <h2 id="step-title" tabindex="-1">{{ current.title }}</h2>
       <p>{{ current.summary }}</p>
     </header>
+    {% if base_version is not none and current.key == 'model' %}
+      {% if source_version != base_version %}<p class="muted">Contenu repris de la version {{ source_version }} ; la dernière version est {{ base_version }}.</p>{% endif %}
+      <p class="muted">À partir de la version {{ base_version }}, un correctif est proposé. Si le dernier nombre augmente, la maturité ne peut pas régresser ; si le nombre central augmente et le dernier revient à zéro, elle ne peut pas progresser. Si le premier nombre augmente et les deux autres reviennent à zéro, choisissez Brouillon. La nouvelle version ne doit pas être archivée.</p>
+    {% endif %}
     {% if current.key == 'files' %}
       {% include "steps/files.html" %}
     {% elif current.key == 'columns' %}
@@ -56,11 +64,14 @@
       <button class="secondary" type="submit" name="editor_action" value="step:{{ step - 1 }}" formnovalidate>← {{ steps[step - 1].title }}</button>
     {% endif %}
     <span class="spacer"></span>
-    <button class="secondary" type="submit" name="editor_action" value="validate">Vérifier le modèle</button>
+    {% if not read_only %}<button class="secondary" type="submit" name="editor_action" value="validate">Vérifier le modèle</button>{% endif %}
+    {% if read_only and document.model.status == 'AUTONOMOUS' and not document.model.archived %}
+      <button class="secondary" type="submit" name="editor_action" value="archive">Archiver cette version</button>
+    {% endif %}
     {% if step < last %}
-      {% if editing %}<button class="secondary" type="submit" name="editor_action" value="save">Enregistrer</button>{% endif %}
+      {% if editing and not read_only %}<button class="secondary" type="submit" name="editor_action" value="save">Enregistrer</button>{% endif %}
       <button class="primary" type="submit" name="editor_action" value="step:{{ step + 1 }}">{{ steps[step + 1].title }} →</button>
-    {% else %}
+    {% elif not read_only %}
       <button class="primary" type="submit" name="editor_action" value="save">Enregistrer le modèle</button>
     {% endif %}
   </div>

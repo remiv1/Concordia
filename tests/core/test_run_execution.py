@@ -258,7 +258,7 @@ def test_resultat_expose_les_operations_non_rapprochees(
 def test_run_choisit_la_derniere_version_non_archivee(
     queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
 ) -> None:
-    """La soumission sans version fige la version active, sans retirer le choix explicite."""
+    """La sélection automatique ignore les versions archivées, y compris si elles sont demandées."""
     client, factory, payload = queue_api
     with factory() as session:
         updated = deepcopy(SCENARIOS["model"])
@@ -269,8 +269,37 @@ def test_run_choisit_la_derniere_version_non_archivee(
     del automatic["model_version"]
     location = _enqueue(client, automatic)
     assert client.get(location).json()["model_version"] == "1.0.1"
-    explicit = _enqueue(client, payload)
-    assert client.get(explicit).json()["model_version"] == "1.0.0"
+    explicit = client.post("/run", json=payload)
+    assert explicit.status_code == 404
+    assert "archivée" in explicit.json()["detail"]
+
+
+def test_archivage_interdit_les_nouveaux_runs_et_relances_mais_preserve_la_file(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Les runs déjà acceptés utilisent leur capture, mais aucun lancement ultérieur n'est admis."""
+    client, factory, payload = queue_api
+    pending = _enqueue(client, payload)
+    failed = _enqueue(client, payload)
+    assert client.post(f"{failed}/cancel").status_code == 200
+    with factory() as session:
+        document = deepcopy(SCENARIOS["model"])
+        document["model"]["archived"] = True
+        ModelRepository(session).update(ModelDocument.model_validate(document))
+
+    explicit = client.post("/run", json=payload)
+    assert explicit.status_code == 404
+    assert "archivée" in explicit.json()["detail"]
+    automatic = client.post("/run", json={
+        key: value for key, value in payload.items() if key != "model_version"
+    })
+    assert automatic.status_code == 404
+    retried = client.post(f"{failed}/retry")
+    assert retried.status_code == 404
+    assert "archivée" in retried.json()["detail"]
+    assert client.get(failed).json()["status"] == "failed"
+    _process(factory, pending)
+    assert client.get(pending).json()["status"] == "completed"
 
 
 def test_run_rejette_une_reference_inconnue(
@@ -417,6 +446,34 @@ def test_redemarrage_preserve_la_file_et_signale_le_run_interrompu(
     assert client.get(pending).json()["status"] == "pending"
     _process(factory, pending)
     assert client.get(pending).json()["status"] == "completed"
+
+
+def test_run_refuse_un_modele_draft(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Une version DRAFT ne peut être sélectionnée ni utilisée implicitement."""
+    client, factory, payload = queue_api
+    with factory() as session:
+        draft = deepcopy(SCENARIOS["model"])
+        draft["model"]["id"] = "draft-model"
+        draft["model"]["status"] = "DRAFT"
+        draft_id = ModelRepository(session).create(ModelDocument.model_validate(draft))
+        draft_payload = {
+            **payload,
+            "model_id": draft_id,
+            "model_version": draft["model"]["version"],
+        }
+
+    response = client.post("/run", json=draft_payload)
+    assert response.status_code == 404
+    assert "DRAFT" in response.json()["detail"]
+
+    implicit = client.post("/run", json={
+        key: value for key, value in draft_payload.items()
+        if key != "model_version"
+    })
+    assert implicit.status_code == 404
+    assert "aucune version" in implicit.json()["detail"].lower()
 
 
 def test_force_desactive_la_limite_pour_le_run_uniquement(

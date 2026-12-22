@@ -11,20 +11,20 @@
   <fieldset class="panel padded column-picker" data-columns="{{ side }}" data-tab-panel
             id="panel-columns-{{ side }}">
     <legend>{{ source.name or choice_labels[side] }}</legend>
-    <p class="muted small" data-columns-hint="{{ side }}">Aucun fichier analysé pour ce côté : ajoutez les colonnes ci-dessous ou revenez à l’étape « Fichiers ».</p>
+    {% if not read_only %}<p class="muted small" data-columns-hint="{{ side }}">Aucun fichier analysé pour ce côté : ajoutez les colonnes ci-dessous ou revenez à l’étape « Fichiers ».</p>
     <div class="picker-tools">
       <button class="subtle" type="button" data-check="{{ side }}" value="all">Tout cocher</button>
       <button class="subtle" type="button" data-check="{{ side }}" value="none">Tout décocher</button>
-    </div>
+    </div>{% endif %}
     <div class="scroll">
       <table class="picker">
         <thead><tr><th scope="col">Utiliser</th><th scope="col">Colonne</th><th scope="col" id="type-{{ side }}">Type</th><th scope="col">Exemples</th></tr></thead>
-        <tbody data-column-rows="{{ side }}">
+        <tbody{% if not read_only %} data-column-rows="{{ side }}"{% endif %}>
           {% for item in source.fields %}
           <tr data-column="{{ item.name }}">
-            <td><input id="use-{{ side }}-{{ loop.index }}" type="checkbox" name="use:{{ side }}" value="{{ item.name }}" checked></td>
+            <td><input id="use-{{ side }}-{{ loop.index }}" type="checkbox" name="use:{{ side }}" value="{{ item.name }}" checked{% if read_only %} disabled{% endif %}></td>
             <td><label id="use-label-{{ side }}-{{ loop.index }}" for="use-{{ side }}-{{ loop.index }}">{{ item.name }}</label></td>
-            <td><select name="type:{{ side }}:{{ item.name }}" aria-labelledby="type-{{ side }} use-label-{{ side }}-{{ loop.index }}">
+            <td><select name="type:{{ side }}:{{ item.name }}" aria-labelledby="type-{{ side }} use-label-{{ side }}-{{ loop.index }}"{% if read_only %} disabled{% endif %}>
               {% for kind in field_types %}<option value="{{ kind }}" {{ 'selected' if item.type == kind }}>{{ choice_labels[kind] }}</option>{% endfor %}
             </select></td>
             <td class="samples" data-samples></td>
@@ -33,7 +33,7 @@
         </tbody>
       </table>
     </div>
-    <div class="add-column">
+    {% if not read_only %}<div class="add-column">
       <div class="field"><label for="new-{{ side }}">Ajouter une colonne</label>
         <input id="new-{{ side }}" name="new:{{ side }}" placeholder="Nom exact de la colonne"></div>
       <div class="field"><label for="newtype-{{ side }}">Type</label>
@@ -41,7 +41,7 @@
           {% for kind in field_types %}<option value="{{ kind }}">{{ choice_labels[kind] }}</option>{% endfor %}
         </select></div>
       <button class="subtle" type="submit" name="editor_action" value="refresh" formnovalidate>Ajouter</button>
-    </div>
+    </div>{% endif %}
   </fieldset>
   {% endfor %}
   </div>

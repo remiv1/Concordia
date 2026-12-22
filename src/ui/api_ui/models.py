@@ -10,6 +10,9 @@ from itsdangerous import BadData, URLSafeSerializer
 from . import editor, http
 
 blueprint = Blueprint("models", __name__)
+_MODEL_ENDPOINT = "/model"
+_OPERATIONS_ENDPOINT = "/model/operations"
+_MODELS_VIEW = ".models"
 
 
 def group_versions(versions: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -32,23 +35,47 @@ def _serializer() -> URLSafeSerializer:
     return URLSafeSerializer(secret, salt=f"model:{session['draft_scope']}")
 
 
-def _editor(doc: dict[str, Any], operations: dict[str, Any], edit: bool, step: int = 0,
-            previous: int | None = None, **context: Any) -> str:
+def _read_only(doc: dict[str, Any], editing: bool, base_version: str | None) -> bool:
+    return editing and base_version is None and (
+        doc["model"]["archived"] or doc["model"]["status"] == "AUTONOMOUS"
+    )
+
+
+def _editor( # pylint: disable=R0913
+    doc: dict[str, Any],
+    operations: dict[str, Any],
+    edit: bool,
+    step: int = 0,
+    previous: int | None = None,
+    base_version: str | None = None,
+    source_version: str | None = None,
+    **context: Any,
+) -> str:
     direction = ""
     if previous is not None and previous != step:
         direction = "forward" if step > previous else "back"
     return http.page(
         "editor.html", document=doc, editing=edit, step=step, steps=editor.STEPS,
-        direction=direction,
+        direction=direction, base_version=base_version, source_version=source_version,
+        read_only=_read_only(doc, edit, base_version),
         counts=editor.step_counts(doc), field_types=editor.FIELD_TYPES,
         field_labels=editor.LABELS,
         tree=editor.tree(editor.schema_for(doc, operations, edit, step), doc),
-        draft=_serializer().dumps({"document": doc, "editing": edit, "step": step}), **context,
+        draft=_serializer().dumps({
+            "document": doc, "editing": edit, "step": step, "base_version": base_version,
+            "source_version": source_version,
+        }), **context,
     )
 
 
-def _validate(doc: dict[str, Any]) -> None:
-    doc["model"]["metadata"]["updated_at"] = date.today().isoformat()
+def _validate(doc: dict[str, Any], editing: bool) -> None:
+    info = doc["model"]
+    immutable = False
+    if editing and info["status"] == "AUTONOMOUS":
+        saved = http.api_json("GET", f"/model/{quote(info['id'], safe='')}")["document"]["model"]
+        immutable = saved["status"] == "AUTONOMOUS" and saved["version"] == info["version"]
+    if not immutable:
+        info["metadata"]["updated_at"] = date.today().isoformat()
     http.api_json("POST", "/model/validate", json=doc)
     if not doc["decision_policy"]["rules"]:
         raise http.APIError(422, ["Ajoutez au moins une étape de décision."],
@@ -76,7 +103,7 @@ def _error_step(error: http.APIError, step: int) -> int:
 @blueprint.get("/models")
 def models() -> str:
     """Affiche la liste des modèles."""
-    return http.page("models.html", models=group_versions(http.api_json("GET", "/model")))
+    return http.page("models.html", models=group_versions(http.api_json("GET", _MODEL_ENDPOINT)))
 
 
 @blueprint.get("/models/edit")
@@ -86,13 +113,61 @@ def edit_model() -> str:
     doc = (http.api_json("GET", f"/model/{quote(model_id, safe='')}", params={
         "version": request.args.get("version")
     })["document"] if model_id else editor.new_model())
-    return _editor(doc, http.api_json("GET", "/model/operations"), bool(model_id))
+    return _editor(doc, http.api_json("GET", _OPERATIONS_ENDPOINT), bool(model_id))
+
+
+@blueprint.get("/models/new-version")
+def new_version() -> str:
+    """Prépare une nouvelle version à partir d'une version enregistrée."""
+    model_id = request.args.get("id")
+    if not model_id:
+        raise http.APIError(400, ["Choisissez un modèle."])
+    path = f"/model/{quote(model_id, safe='')}"
+    latest = http.api_json("GET", path)["document"]
+    base_version = latest["model"]["version"]
+    source_version = request.args.get("version") or base_version
+    doc = (http.api_json("GET", path, params={"version": source_version})["document"]
+           if source_version != base_version else latest)
+    info = doc["model"]
+    major, minor, patch = (int(part) for part in base_version.split("."))
+    info["version"] = f"{major}.{minor}.{patch + 1}"
+    info["status"] = latest["model"]["status"]
+    info["archived"] = False
+    return _editor(doc, http.api_json("GET", _OPERATIONS_ENDPOINT), True,
+                   base_version=base_version, source_version=source_version)
+
+
+def _archive_autonomous(doc: dict[str, Any]) -> None:
+    info = doc["model"]
+    if info["archived"] or info["status"] != "AUTONOMOUS":
+        raise http.APIError(409, ["Cette version ne peut pas être archivée."])
+    current = http.api_json("GET", f"/model/{quote(info['id'], safe='')}")["document"]
+    if (current["model"]["version"] != info["version"] or current["model"]["archived"]
+            or current["model"]["status"] != "AUTONOMOUS"):
+        raise http.APIError(409, ["Cette version n'est plus disponible pour l'archivage."])
+    current["model"]["archived"] = True
+    http.api_json("PUT", _MODEL_ENDPOINT, json=current)
+
+
+def _submit_read_only(
+    doc: dict[str, Any], operations: dict[str, Any], step: int, action: str,
+) -> str | Response:
+    target = _target(action, step)
+    if target is not None:
+        return _editor(doc, operations, True, target, step)
+    if action != "archive":
+        raise http.APIError(409, ["Cette version est consultable en lecture seule."])
+    try:
+        _archive_autonomous(doc)
+    except http.APIError as error:
+        return _editor(doc, operations, True, step, errors=error.details)
+    return http.redirect(_MODELS_VIEW)
 
 
 @blueprint.post("/models/edit")
 def submit_model() -> str | Response:
     """Met à jour l'étape courante, change d'étape, vérifie ou enregistre le brouillon."""
-    operations = http.api_json("GET", "/model/operations")
+    operations = http.api_json("GET", _OPERATIONS_ENDPOINT)
     try:
         draft = _serializer().loads(request.form.get("draft", ""))
     except BadData as error:
@@ -100,7 +175,11 @@ def submit_model() -> str | Response:
         raise http.APIError(400, [message]) from error
     previous, editing = draft["document"], draft["editing"]
     step = int(draft.get("step", 0))
+    base_version = draft.get("base_version")
+    source_version = draft.get("source_version")
     action = request.form.get("editor_action", "")
+    if _read_only(previous, editing, base_version):
+        return _submit_read_only(previous, operations, step, action)
     doc = editor.read(
         editor.tree(editor.schema_for(previous, operations, editing, step), previous),
         request.form, action,
@@ -109,15 +188,33 @@ def submit_model() -> str | Response:
         editor.read_columns(doc, request.form)
     target = _target(action, step)
     if target is not None:
-        return _editor(doc, operations, editing, target, step)
+        return _editor(doc, operations, editing, target, step, base_version=base_version,
+                       source_version=source_version)
     if action not in ("validate", "save"):
-        return _editor(doc, operations, editing, step)
+        return _editor(doc, operations, editing, step, base_version=base_version,
+                       source_version=source_version)
     try:
-        _validate(doc)
+        _validate(doc, editing)
+        if base_version is not None:
+            params: dict[str, str | bool] = {"base_version": base_version}
+            if action == "validate":
+                params["dry_run"] = True
+            http.api_json("PUT", _MODEL_ENDPOINT, params=params, json=doc)
+            if action == "save":
+                return http.redirect(_MODELS_VIEW)
         if action == "save":
-            http.api_json("PUT" if editing else "POST", "/model", json=doc)
-            return http.redirect(".models")
+            http.api_json("PUT" if editing else "POST", _MODEL_ENDPOINT, json=doc)
+            return http.redirect(_MODELS_VIEW)
     except http.APIError as error:
-        return _editor(doc, operations, editing, _error_step(error, step), step,
-                       errors=error.details)
-    return _editor(doc, operations, editing, step, notice="Le modèle est valide.")
+        return _editor(
+            doc,
+            operations,
+            editing,
+            _error_step(error, step),
+            step,
+            base_version=base_version,
+            source_version=source_version,
+            errors=error.details,
+        )
+    return _editor(doc, operations, editing, step, base_version=base_version,
+                   source_version=source_version, notice="Le modèle est valide.")

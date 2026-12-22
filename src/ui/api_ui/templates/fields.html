@@ -2,22 +2,42 @@
 {% set s = node.schema %}
 {% set p = node.path %}
 {% if s.type == 'preserved' %}
-  <p class="muted small">{{ label }} : réglage historique conservé tel quel.</p>
+  <p class="muted small">
+    {{ label }} : réglage historique conservé tel quel.
+  </p>
 {% elif node.optional and node.value is none %}
-  <button class="subtle" type="submit" name="editor_action" value="enable:{{ p }}" formnovalidate>+ {{ label }}</button>
+  {% if read_only %}<p class="muted small">{{ label }} : non renseigné.</p>{% else %}
+  <button class="subtle"
+          type="submit"
+          name="editor_action"
+          value="enable:{{ p }}"
+          formnovalidate
+  >
+    + {{ label }}
+  </button>
+  {% endif %}
 {% elif node.alternatives|length == 1 and p.startswith('/transformations/') and '/parameters/' in p %}
   {{ render(node.branch, label) }}
 {% elif node.alternatives %}
   <div class="field">
-    <label for="variant{{ p }}">{{ 'Type de valeur · ' ~ label if label else 'Type de valeur' }}</label>
-    <select id="variant{{ p }}" name="variant:{{ p }}">
+    <label for="variant{{ p }}">
+      {{ 'Type de valeur · ' ~ label if label else 'Type de valeur' }}
+    </label>
+    <select id="variant{{ p }}" name="variant:{{ p }}"{% if read_only %} disabled{% endif %}>
       {% for item in node.alternatives %}
         <option value="{{ loop.index0 }}" {{ 'selected' if loop.index0 == node.index }}>
           {{ item.title or choice_labels.get(item.type, item.type) or 'Choix ' ~ loop.index }}
         </option>
       {% endfor %}
     </select>
-    <button class="subtle" type="submit" name="editor_action" value="variant:{{ p }}" formnovalidate>Changer le type</button>
+    {% if not read_only %}<button class="subtle"
+          type="submit"
+          name="editor_action"
+          value="variant:{{ p }}"
+          formnovalidate
+    >
+      Changer le type
+    </button>{% endif %}
     {{ render(node.branch, label) }}
   </div>
 {% elif s.type == 'object' %}
@@ -38,7 +58,7 @@
   <fieldset class="section checks">
     <legend>{{ s.title or label }}</legend>
     {% for item in s['items'].enum %}
-      <label class="check"><input type="checkbox" name="{{ p }}" value="{{ item }}" {{ 'checked' if item in (node.value or []) }}>
+      <label class="check"><input type="checkbox" name="{{ p }}" value="{{ item }}" {{ 'checked' if item in (node.value or []) }}{% if read_only %} disabled{% endif %}>
         {{ (s.labels or {}).get(item, item) }}</label>
     {% endfor %}
   </fieldset>
@@ -66,14 +86,14 @@
             </svg>{% endif %}</button>
           {% endfor %}
         </div>
-        {% if p != '/mapping' %}
+        {% if p != '/mapping' and not read_only %}
         <button class="tab-move" type="submit" name="editor_action" data-tab-move="up" formnovalidate
                 aria-label="Déplacer l'onglet sélectionné vers la gauche">&lt;&lt;</button>
         <button class="tab-move" type="submit" name="editor_action" data-tab-move="down" formnovalidate
                 aria-label="Déplacer l'onglet sélectionné vers la droite">&gt;&gt;</button>
         {% endif %}
-        <button class="tab-add" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate
-                aria-label="{{ s.add_label or 'Ajouter un élément' }}">+</button>
+        {% if not read_only %}<button class="tab-add" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate
+                aria-label="{{ s.add_label or 'Ajouter un élément' }}">+</button>{% endif %}
       </div>
       <div data-tab-panels>
     {% endif %}
@@ -83,19 +103,47 @@
         {% if compact_columns %}{{ render(child, 'Colonne ' ~ loop.index) }}{% endif %}
         <div class="item-bar">
           {% if not compact_columns %}<strong>{{ name }}</strong>{% endif %}
-          <div class="actions">
-            {% if not loop.first and p != '/mapping' %}<button class="subtle" type="submit" name="editor_action" value="up:{{ child.path }}" formnovalidate {% if tabbed %}data-tab-fallback-move aria-label="Déplacer {{ name }} vers la gauche"{% endif %}>{{ '<<' if tabbed else 'Remonter' }}</button>{% endif %}
-            {% if tabbed and p != '/mapping' and not loop.last %}<button class="subtle" type="submit" name="editor_action" value="down:{{ child.path }}" formnovalidate data-tab-fallback-move aria-label="Déplacer {{ name }} vers la droite">>></button>{% endif %}
+          {% if not read_only %}<div class="actions">
+            {% if not loop.first and p != '/mapping' %}
+            <button class="subtle"
+                    type="submit"
+                    name="editor_action"
+                    value="up:{{ child.path }}"
+                    formnovalidate {% if tabbed %}data-tab-fallback-move{% endif %}
+            >
+              {% if tabbed %}<span aria-hidden="true">&lt;&lt;</span><span class="visually-hidden">Déplacer {{ name }} vers la gauche</span>{% else %}Remonter{% endif %}
+            </button>
+            {% endif %}
+            {% if tabbed and p != '/mapping' and not loop.last %}
+            <button class="subtle"
+                    type="submit"
+                    name="editor_action"
+                    value="down:{{ child.path }}"
+                    formnovalidate
+                    data-tab-fallback-move
+            >
+              <span aria-hidden="true">&gt;&gt;</span><span class="visually-hidden">Déplacer {{ name }} vers la droite</span>
+            </button>
+            {% endif %}
             <button class="subtle danger" type="submit" name="editor_action" value="remove:{{ child.path }}" formnovalidate>Retirer</button>
-          </div>
+          </div>{% endif %}
         </div>
         {% if p == '/transformations' %}
         <section class="transformation-summary" data-transformation-summary="{{ child.path }}" aria-label="Résumé de la transformation">
           <strong>Résumé</strong>
           <dl>
-            <dt>Source</dt><dd data-summary-source>{{ choice_labels.get(child.value.source, child.value.source) or 'À choisir' }}</dd>
-            <dt>Entrées</dt><dd data-summary-inputs>{{ (child.value.inputs or [child.value.input])|reject('none')|reject('equalto', '')|join(', ') or 'À choisir' }}</dd>
-            <dt>Sortie</dt><dd data-summary-output>{{ child.value.output or (child.value.input ~ ' (modifiée)' if child.value.input else 'À définir') }}</dd>
+            <dt>Source</dt>
+            <dd data-summary-source>
+              {{ choice_labels.get(child.value.source, child.value.source) or 'À choisir' }}
+            </dd>
+            <dt>Entrées</dt>
+            <dd data-summary-inputs>
+              {{ (child.value.inputs or [child.value.input])|reject('none')|reject('equalto', '')|join(', ') or 'À choisir' }}
+            </dd>
+            <dt>Sortie</dt>
+            <dd data-summary-output>
+              {{ child.value.output or (child.value.input ~ ' (modifiée)' if child.value.input else 'À définir') }}
+            </dd>
           </dl>
           {% if child.value.pipeline %}<ol class="summary-steps">
             {% for operation in child.value.pipeline %}
@@ -115,15 +163,15 @@
       </div>
     {% endfor %}
     {% if tabbed %}</div>{% endif %}
-    <button class="subtle" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate
-            {% if tabbed %}data-tab-fallback-add{% endif %}>+ {{ s.add_label or 'Ajouter un élément' }}</button>
+    {% if not read_only %}<button class="subtle" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate
+            {% if tabbed %}data-tab-fallback-add{% endif %}>+ {{ s.add_label or 'Ajouter un élément' }}</button>{% endif %}
     {% if tabbed %}</div>{% endif %}
   </fieldset>
 {% else %}
   <div class="field">
     <label for="field{{ p }}">{{ label }}</label>
     {% if s.enum is defined or s.type == 'boolean' or s.const is defined %}
-      <select id="field{{ p }}" name="{{ p }}" {% if s.refresh %}data-refresh{% endif %}>
+      <select id="field{{ p }}" name="{{ p }}" {% if s.refresh %}data-refresh{% endif %}{% if read_only %} disabled{% endif %}>
         {% if s.type == 'boolean' %}
           <option value="false" {{ 'selected' if not node.value }}>Non</option>
           <option value="true" {{ 'selected' if node.value }}>Oui</option>
@@ -137,16 +185,16 @@
         {% endif %}
       </select>
     {% elif s.multiline %}
-      <textarea id="field{{ p }}" name="{{ p }}" rows="3">{{ node.value if node.value is not none else '' }}</textarea>
+      <textarea id="field{{ p }}" name="{{ p }}" rows="3"{% if read_only %} readonly{% endif %}>{{ node.value if node.value is not none else '' }}</textarea>
     {% else %}
       <input id="field{{ p }}" name="{{ p }}" type="{{ 'number' if s.type in ('number', 'integer') else ('date' if s.format == 'date' else 'text') }}"
         {% if s.type == 'number' %}step="any"{% endif %}
-        value="{{ node.value if node.value is not none else '' }}">
+        value="{{ node.value if node.value is not none else '' }}"{% if read_only %} readonly{% endif %}>
     {% endif %}
     {% if s.description %}<small>{{ s.description }}</small>{% endif %}
   </div>
 {% endif %}
-{% if node.optional and node.value is not none %}
+{% if not read_only and node.optional and node.value is not none %}
   <button class="subtle" type="submit" name="editor_action" value="remove:{{ p }}" formnovalidate>Ne pas utiliser : {{ label }}</button>
 {% endif %}
 {% endmacro %}
