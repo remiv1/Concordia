@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 from io import BytesIO
+import json
 from sys import modules
 from types import ModuleType
 from typing import Any, Literal
@@ -17,6 +18,7 @@ from functions.transformation.dataset import DatasetTransformer
 from functions.reconciliation import Reconciler
 from models.contracts.model import ModelDocument
 from personalized.registry import functions, invoke
+from ui.api_ui import editor
 from ui.api_ui.main import create_app
 
 
@@ -56,6 +58,46 @@ def _normalize(value: str, *, suffix: Literal["!", "?"]) -> str:
 def _compare(left: str, right: str, *, insensitive: bool = True) -> bool:
     """Compare deux textes avec une option de casse."""
     return left.casefold() == right.casefold() if insensitive else left == right
+
+
+def test_editeur_propose_les_algorithmes_de_similarite() -> None:
+    """Le catalogue Core permet de sélectionner chaque algorithme dans l'éditeur."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    document["mapping"] = [{"id": "libelle", "left": "gauche", "right": "droite"}]
+    document["rules"] = [{
+        "id": "similaire", "mapping": "libelle", "operation": "string_similarity",
+        "parameters": {"threshold": 0.8, "algorithm": "levenshtein"},
+    }]
+
+    def api(method: str, endpoint: str, *, params: dict[str, Any] | None = None) -> Any:
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        assert (method, endpoint) == ("GET", "/model/exemple")
+        assert params == {"version": None}
+        return {"document": document}
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        form = FormParser()
+        form.feed(client.get("/models/edit?id=exemple").get_data(as_text=True))
+        page = client.post("/models/edit", data={**form.form, "editor_action": "step:5"})
+        html = page.get_data(as_text=True)
+        assert page.status_code == 200
+        assert 'name="/rules/0/parameters/algorithm"' in html
+        for value, label in [
+            ("levenshtein", "Levenshtein"),
+            ("jaro_winkler", "Jaro-Winkler"),
+            ("token_set_ratio", "Token Set Ratio"),
+        ]:
+            assert f'<option value="{value}"' in html
+            assert label in html
+        form = FormParser()
+        form.feed(html)
+        page = client.post("/models/edit", data={
+            **form.form, "editor_action": "refresh",
+            "/rules/0/parameters/algorithm": "jaro_winkler",
+        })
+        assert '<option value="jaro_winkler" selected>' in page.get_data(as_text=True)
 
 
 def test_editeur_construit_un_modele_valide_avec_des_operations_personnalisees( # pylint: disable=R0915
@@ -184,7 +226,10 @@ def test_atelier_importe_et_lance_un_run_sans_saisir_d_identifiants() -> None:
     def api(method: str, endpoint: str, service: str = "core", **kwargs: Any) -> Any:
         calls.append((service, endpoint, kwargs))
         if method == "GET":
-            return [{"id": "test", "version": "1.0.0", "name": "Titres", "archived": False}]
+            return [
+                {"id": "test", "version": "1.0.0", "name": "Titres", "archived": False},
+                {"id": "test", "version": "2.0.0", "name": "Titres", "archived": False},
+            ]
         if service == "input":
             return {"id": left if kwargs["json"]["metadata"]["side"] == "left" else right}
         return {"id": run_id}
@@ -205,6 +250,51 @@ def test_atelier_importe_et_lance_un_run_sans_saisir_d_identifiants() -> None:
         "model_id": "test", "model_version": "1.0.0",
         "left_bronze_id": left, "right_bronze_id": right,
     }})
+
+
+def test_atelier_regroupe_les_versions_des_modeles() -> None:
+    """Les cartes et la sélection regroupent les versions selon leur identifiant."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    versions = [
+        {"id": "alpha", "name": "Alpha", "version": version, "status": "active",
+         "archived": version == "2.0.0"}
+        for version in ("1.9.0", "2.0.0", "1.10.0")
+    ] + [
+        {"id": f"modele-{index}", "name": "Alpha" if index == 0 else f"Modèle {index}",
+         "version": "1.0.0", "status": "active", "archived": False}
+        for index in range(39)
+    ]
+
+    class ModelOptions(HTMLParser):
+        """Parse les options de modèle regroupées par optgroup."""
+        def __init__(self) -> None:
+            super().__init__()
+            self.groups: list[tuple[str | None, list[list[str]]]] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            attributes = dict(attrs)
+            if tag == "optgroup":
+                self.groups.append((attributes.get("label"), []))
+            elif tag == "option" and self.groups:
+                self.groups[-1][1].append(json.loads(attributes["value"] or ""))
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", return_value=versions):
+        library = client.get("/models").get_data(as_text=True)
+        form = client.get("/runs/new").get_data(as_text=True)
+
+    assert library.count('<article class="panel padded">') == 40
+    alpha_card = next(card for card in library.split("<article") if 'id=alpha&amp;version=' in card)
+    assert "3 versions" in alpha_card
+    assert "Archivé" in alpha_card
+    assert alpha_card.index("version=2.0.0") < alpha_card.index("version=1.10.0")
+    assert alpha_card.index("version=1.10.0") < alpha_card.index("version=1.9.0")
+    assert "<details>" in alpha_card
+
+    parser = ModelOptions()
+    parser.feed(form)
+    assert len(parser.groups) == 40
+    assert parser.groups[0] == ("Alpha", [["alpha", "1.10.0"], ["alpha", "1.9.0"]])
+    assert parser.groups[1] == ("Alpha", [["modele-0", "1.0.0"]])
 
 
 def test_atelier_ouvre_l_etape_qui_contient_l_erreur() -> None:

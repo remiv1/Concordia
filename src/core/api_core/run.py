@@ -23,6 +23,7 @@ from models.contracts.run import (
     RunCreate,
     RunDetails,
     RunPage,
+    RunReportSettings,
     RunResults,
     TransformRequest,
     TransformResult,
@@ -207,3 +208,17 @@ def completed_results(session: Session, run_id: UUID) -> RunResults:
 def get_run_results(run_id: UUID, session: SessionDep) -> RunResults:
     """Retourne les résultats uniquement après publication complète."""
     return completed_results(session, run_id)
+
+
+@router.get("/{run_id}/report-settings")
+def get_run_report_settings(run_id: UUID, session: SessionDep) -> RunReportSettings:
+    """Retourne la configuration du rapport figée au lancement."""
+    try:
+        run = RunRepository(session).get(run_id)
+    except RunReferenceError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return RunReportSettings(
+        model_status=run.model_snapshot["model"]["status"],
+        test_report=run.model_snapshot["test_report"],
+        rule_ids=[rule["id"] for rule in run.model_snapshot["rules"]],
+    )

@@ -8,6 +8,7 @@ from typing import Any, get_type_hints
 from pydantic import BaseModel, TypeAdapter
 
 from functions.rules import MAPPER as RULES
+from functions.rules.stringal import SIMILARITY_ALGORITHMS
 from functions.transformation import MAPPER as TRANSFORMATIONS, get_class_and_method
 from functions.transformation.general import CAST_TYPES
 from personalized.registry import functions
@@ -46,6 +47,8 @@ def _describe(
         schema: dict[str, Any]
         if name == "cast" and not personalized and parameter.name == "target_type":
             schema = {"type": "string", "enum": list(CAST_TYPES)}
+        elif name == "string_similarity" and not personalized and parameter.name == "algorithm":
+            schema = {"type": "string", "enum": list(SIMILARITY_ALGORITHMS)}
         else:
             schema = TypeAdapter(hints[parameter.name]).json_schema()
         if parameter.default is not Parameter.empty:

@@ -241,6 +241,22 @@ def test_validate_detects_invalid_operation_values(
     assert ["body", "rules", 0, "parameters", "algorithm"] in locations
 
 
+@pytest.mark.parametrize("algorithm", ["jaro_winkler", "token_set_ratio"])
+def test_validate_accepts_similarity_algorithm(
+    document: dict[str, Any], monkeypatch: pytest.MonkeyPatch, algorithm: str
+) -> None:
+    """Les algorithmes de similarité sont acceptés par la validation du modèle."""
+    monkeypatch.setenv("CONCORDIA_BEARER_TOKEN", "model-test-token")
+    document["rules"][0]["operation"] = "string_similarity"
+    document["rules"][0]["parameters"] = {"threshold": 0.8, "algorithm": algorithm}
+    with TestClient(get_app()) as client:
+        response = client.post(
+            "/model/validate", json=document,
+            headers={"Authorization": "Bearer model-test-token"},
+        )
+    assert response.status_code == 200, response.text
+
+
 @pytest.fixture(name="model_session")
 def model_session_fixture(sqlite_engine: Engine) -> Iterator[Session]:
     """Fournit une base isolée pour les modèles."""

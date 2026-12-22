@@ -421,13 +421,16 @@ On a donc conceptuellement `source` → `transformation de sources` → `mapping
 - `starts_with`: vérifie si la valeur gauche commence par la valeur droite
 - `ends_with`: vérifie si la valeur gauche se termine par la valeur droite
 - `string_similarity`: vérifie la similarité entre la valeur gauche et la valeur droite selon un seuil défini
-  - `algorithm`: l'algorithme utilisé pour calculer la similarité (ex: `levenshtein`)
+  - `algorithm`: `levenshtein` (par défaut), `jaro_winkler` ou `token_set_ratio`
   - `threshold`: le seuil de similarité utilisé pour le `string_similarity` compris entre 0 et 1
 - `regex_match`: retourne vrai lorsque la valeur gauche et la valeur droite satisfont toutes deux la même expression régulière.
   - `regex_expression`: l'expression régulière utilisée pour le `regex_match`
   - `regex_flags`: les drapeaux optionnels pour l'expression régulière (ex: `i` pour insensible à la casse)
 
-> Les algorithmes resteront à définir, mais pour la V1, on pourrait avoir potentiellement 3 algorithmes pour le `string_similarity` : `levenshtein`, `jaro_winkler` et `token_set_ratio`. A voir si on crée un éléments complémentaire dans l'écosystème pour gérer des algotihmes complémentaires ou à la demande ou encore un mécanisme de configuration pour déléguer l'accès à d'autre algorithmes via un appel réseau.
+La comparaison ne normalise pas la casse ni la ponctuation. `token_set_ratio`
+découpe les chaînes sur les espaces blancs, ignore l'ordre et les doublons des mots et
+peut donner un score de 1 lorsqu'un ensemble de mots est inclus dans l'autre.
+Deux chaînes vides ont une similarité de 1 pour chaque algorithme.
 
 ### 3.C. Règles pour les nombres (Numeric)
 

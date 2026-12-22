@@ -35,19 +35,53 @@ class Step:
 
 
 STEPS = (
-    Step("model", "Identité", "Nommez le modèle et désignez ses responsables.", ("model",)),
-    Step("files", "Fichiers", "Chargez un fichier d'exemple de chaque côté. Il est lu par votre "
-         "navigateur et n'est jamais envoyé au serveur.", ("sources",)),
-    Step("columns", "Colonnes", "Cochez les colonnes utiles et vérifiez le type proposé.", ()),
-    Step("transformations", "Préparation", "Nettoyez ou convertissez les valeurs avant de les "
-         "comparer. Cette étape est facultative.", ("transformations",)),
-    Step("mapping", "Correspondances", "Associez les colonnes de gauche et de droite qui "
-         "décrivent la même information.", ("mapping",)),
-    Step("rules", "Règles", "Choisissez comment comparer chaque correspondance.", ("rules",)),
-    Step("decision", "Décision", "Attribuez des points aux règles et fixez les seuils de "
-         "décision.", ("decision_policy", "grouping")),
-    Step("report", "Rapport de test", "Choisissez les indicateurs présentés pendant la phase "
-         "de test.", ("test_report",)),
+    Step(
+        "model",
+        "Identité",
+        "Nommez le modèle et désignez son auteur et son responsable.",
+        ("model",),
+    ),
+    Step(
+        "files",
+        "Fichiers",
+        "Chargez un fichier d'exemple de chaque côté. Il est lu par votre "
+        "navigateur et n'est jamais envoyé au serveur.",
+        ("sources",)),
+    Step(
+        "columns",
+        "Colonnes",
+        "Cochez les colonnes utiles et vérifiez le type proposé.",
+        (),
+    ),
+    Step(
+        "transformations",
+        "Préparation",
+        "Nettoyez ou convertissez les valeurs avant de les "
+        "comparer. Cette étape est facultative.",
+        ("transformations",)),
+    Step(
+        "mapping",
+        "Correspondances",
+        "Associez les colonnes de gauche et de droite qui "
+        "décrivent la même information.",
+        ("mapping",)),
+    Step(
+        "rules",
+        "Règles",
+        "Choisissez comment comparer chaque correspondance.",
+        ("rules",)),
+    Step(
+        "decision",
+        "Décision",
+        "Attribuez des points aux règles et fixez les seuils de "
+        "décision.",
+        ("decision_policy", "grouping")),
+    Step(
+        "report",
+        "Rapport de test",
+        "Choisissez les indicateurs présentés pendant la phase "
+        "de test.",
+        ("test_report",)),
 )
 SIDES = ("left", "right")
 FIELD_TYPES = ("string", "date", "float", "boolean", "integer")
@@ -63,7 +97,7 @@ DEFINITIONS = "$defs"
 LABELS = {
     "model": "Identité du modèle", "name": "Nom", "description": "Description",
     "version": "Version",
-    "status": "Maturité", "archived": "Archiver cette version", "metadata": "Responsables",
+    "status": "Maturité", "archived": "Archiver cette version", "metadata": "Auteurs",
     "manager": "Responsable", "author": "Auteur", "created_at": "Date de création",
     "updated_at": "Date de modification", "sources": "Sources de données", "left": "Gauche",
     "right": "Droite", "fields": "Colonnes", "type": "Type de donnée", "input": "Colonne d'entrée",
@@ -108,6 +142,8 @@ CHOICES = {
     "N-1": "Plusieurs à gauche, une à droite", "N-M": "Plusieurs lignes de chaque côté",
     "number": "Nombre décimal", "object": "Champs nommés", "array": "Liste",
     "truncate": "Tronquer", "ceiling": "Arrondir vers le haut", "floor": "Arrondir vers le bas",
+    "levenshtein": "Levenshtein", "jaro_winkler": "Jaro-Winkler",
+    "token_set_ratio": "Token Set Ratio",
 }
 
 
@@ -268,7 +304,7 @@ def schema_for(doc: dict[str, Any], catalog: dict[str, Any], editing: bool,
             name=field(), description=field(multiline=True),
             **({"version": field(), "status": choice(["DRAFT", "TEST", "SURVEY", "AUTONOMOUS"]),
                 "archived": field("boolean")} if editing else {}),
-            metadata=obj(manager=field(), author=field()),
+            metadata=obj(author=field(), manager=field()),
         ),
         "sources": lambda: obj(**{side: obj(name=field(), description=field(multiline=True))
                                   for side in SIDES}),
@@ -522,6 +558,9 @@ def _read_array(node: dict[str, Any], form: Form, action: str) -> list[Any] | di
     for index in range(1, len(items)):
         if action == f"up:{path}/{index}":
             items[index - 1], items[index] = items[index], items[index - 1]
+    for index in range(len(items) - 1):
+        if action == f"down:{path}/{index}":
+            items[index], items[index + 1] = items[index + 1], items[index]
     if schema.get("aggregation"):
         return {item: "sum" for item in items if item}
     if schema.get("dictionary"):

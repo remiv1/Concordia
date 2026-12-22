@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from math import nextafter
 
 import pytest
 
@@ -47,6 +48,38 @@ def test_ends_with(left: str, right: str, expected: bool) -> None:
 def test_string_similarity(left: str, right: str, threshold: float, expected: bool) -> None:
     """Vérifie la similarité normalisée et son seuil inclusif."""
     assert StringalRules(left, right).string_similarity(threshold=threshold) is expected
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "left", "right", "expected"),
+    [
+        ("jaro_winkler", "MARTHA", "MARHTA", 0.9611111111111111),
+        ("jaro_winkler", "DIXON", "DICKSONX", 0.8133333333333332),
+        ("jaro_winkler", "A", "a", 0.0),
+        ("jaro_winkler", "", "", 1.0),
+        ("jaro_winkler", "", "abc", 0.0),
+        ("token_set_ratio", "York New", "New York", 1.0),
+        ("token_set_ratio", "chat chat noir", "chat noir blanc", 1.0),
+        ("token_set_ratio", "ab", "ac", 0.5),
+        ("token_set_ratio", "A", "a", 0.0),
+        ("token_set_ratio", "", "", 1.0),
+        ("token_set_ratio", "", "abc", 0.0),
+    ],
+)
+def test_string_similarity_algorithms_known_scores(
+    algorithm: str, left: str, right: str, expected: float
+) -> None:
+    """Les scores connus sont stables et le seuil reste inclusif."""
+    passed, score = StringalRules(left, right).evaluate_similarity(
+        threshold=0, algorithm=algorithm
+    )
+    assert passed
+    assert score == pytest.approx(expected, rel=0, abs=1e-12)
+    assert StringalRules(left, right).string_similarity(threshold=score, algorithm=algorithm)
+    if score < 1:
+        assert not StringalRules(left, right).string_similarity(
+            threshold=nextafter(score, 1.0), algorithm=algorithm
+        )
 
 
 @pytest.mark.parametrize("threshold", [-0.01, 1.01])

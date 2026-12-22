@@ -7,7 +7,7 @@
   <title>Concordia · Atelier de rapprochement</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='dist/ui.css') }}">
   <script defer src="{{ url_for('static', filename='dist/htmx.min.js') }}"></script>
-  <script defer src="{{ url_for('static', filename='ui.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='ui.js') }}"></script>
 </head>
 <body hx-history="false">
   <a class="skip" href="#main">Aller au contenu</a>

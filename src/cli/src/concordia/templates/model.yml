@@ -82,7 +82,7 @@ mapping: []
 #   Générales : equal, not_equal, contains ; contains vérifie gauche contient droite.
 #   Chaînes : starts_with, ends_with, string_similarity(threshold, algorithm),
 #     regex_match(regex_expression, regex_flags). threshold est entre 0 et 1 ;
-#     seul algorithm "levenshtein" est disponible et utilisé par défaut ;
+#     algorithm : "levenshtein" (défaut), "jaro_winkler" ou "token_set_ratio" ;
 #     regex_flags facultatif : combinaison de i, m, s, x.
 #   Numériques : numeric_less(equal_allowed), numeric_greater(equal_allowed),
 #     numeric_tolerance(type, value). equal_allowed vaut false par défaut ;

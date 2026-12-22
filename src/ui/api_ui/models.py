@@ -12,6 +12,17 @@ from . import editor, http
 blueprint = Blueprint("models", __name__)
 
 
+def group_versions(versions: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Regroupe les versions par modèle et les trie de la plus récente à la plus ancienne."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for version in versions:
+        groups.setdefault(version["id"], []).append(version)
+    for group in groups.values():
+        group.sort(key=lambda item: tuple(int(part) for part in item["version"].split(".")),
+                   reverse=True)
+    return sorted(groups.values(), key=lambda group: (group[0]["name"].casefold(), group[0]["id"]))
+
+
 def _serializer() -> URLSafeSerializer:
     secret = current_app.secret_key
     if secret is None:
@@ -30,6 +41,7 @@ def _editor(doc: dict[str, Any], operations: dict[str, Any], edit: bool, step: i
         "editor.html", document=doc, editing=edit, step=step, steps=editor.STEPS,
         direction=direction,
         counts=editor.step_counts(doc), field_types=editor.FIELD_TYPES,
+        field_labels=editor.LABELS,
         tree=editor.tree(editor.schema_for(doc, operations, edit, step), doc),
         draft=_serializer().dumps({"document": doc, "editing": edit, "step": step}), **context,
     )
@@ -64,7 +76,7 @@ def _error_step(error: http.APIError, step: int) -> int:
 @blueprint.get("/models")
 def models() -> str:
     """Affiche la liste des modèles."""
-    return http.page("models.html", models=http.api_json("GET", "/model"))
+    return http.page("models.html", models=group_versions(http.api_json("GET", "/model")))
 
 
 @blueprint.get("/models/edit")

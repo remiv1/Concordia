@@ -3,6 +3,7 @@ name = "Concordia"
 version = "0.1.0"
 dependencies = [
     "fastapi>=0.165.0,<1",
+    "rapidfuzz>=4.0.1,<5",
     "uvicorn>=0.55.0,<1",
 ]
 

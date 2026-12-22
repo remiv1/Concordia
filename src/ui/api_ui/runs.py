@@ -3,12 +3,15 @@ from base64 import b64encode
 from hashlib import sha256
 import json
 from pathlib import Path
+from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 from flask import Blueprint, Response, request
 from werkzeug.datastructures import FileStorage
 
-from . import http
+from . import http, report
+from .models import group_versions
 
 blueprint = Blueprint("runs", __name__)
 
@@ -43,14 +46,32 @@ def runs() -> str:
 @blueprint.get("/runs/new")
 def new_run() -> str:
     """Affiche le formulaire de lancement."""
-    return http.page("new_run.html", models=[
+    models = [
         item for item in http.api_json("GET", "/model") if not item["archived"]
-    ])
+    ]
+    selected = None
+    sources = None
+    value = request.args.get("model", "")
+    if value:
+        model_id, version = _selected_model(value)
+        selected = next(
+            (item for item in models if item["id"] == model_id and item["version"] == version),
+            None,
+        )
+        if selected is None:
+            raise http.APIError(422, ["Choisissez un modèle et une version disponibles."])
+        document = http.api_json(
+            "GET", f"/model/{quote(model_id, safe='')}", params={"version": version},
+        )["document"]
+        sources = document["sources"]
+    return http.page(
+        "new_run.html", models=group_versions(models), selected=selected, sources=sources,
+    )
 
 
-def _selected_model() -> tuple[str, str]:
+def _selected_model(value: str) -> tuple[str, str]:
     try:
-        data: object = json.loads(request.form.get("model", ""))
+        data: object = json.loads(value)
     except ValueError as error:
         raise http.APIError(422, ["Choisissez un modèle."]) from error
     match data:
@@ -63,7 +84,7 @@ def _selected_model() -> tuple[str, str]:
 @blueprint.post("/runs/new")
 def start_run() -> Response:
     """Importe les deux fichiers et lance une exécution."""
-    model_id, version = _selected_model()
+    model_id, version = _selected_model(request.form.get("model", ""))
     if not all(name in request.files for name in ("left", "right")):
         raise http.APIError(422, ["Sélectionnez vos deux fichiers."])
     run_data = http.api_json("POST", "/run", json={
@@ -78,9 +99,51 @@ def start_run() -> Response:
 def run(run_id: UUID) -> str:
     """Affiche l'état et les résultats d'une exécution."""
     data = http.api_json("GET", f"/run/{run_id}")
-    return http.page("run.html", run=data, results=(
-        http.api_json("GET", f"/run/{run_id}/results") if data["status"] == "completed" else None
-    ))
+    results = None
+    test_report = None
+    report_error = None
+    if data["status"] == "completed":
+        results = http.api_json("GET", f"/run/{run_id}/results")
+        try:
+            test_report = _report(data, results)
+        except ValueError as error:
+            report_error = str(error)
+    return http.page(
+        "run.html", run=data, results=results, test_report=test_report, report_error=report_error,
+        decisions=report.sorted_decisions(results) if results is not None else [],
+        decision_labels=report.DECISION_LABELS, rule_labels=report.RULE_LABELS,
+    )
+
+
+def _report(data: dict[str, Any], results: dict[str, Any]) -> report.Report | None:
+    settings = http.api_json("GET", f"/run/{data['id']}/report-settings")
+    return report.build_report(data, results, settings)
+
+
+@blueprint.get("/runs/<uuid:run_id>/report")
+def download_report(run_id: UUID) -> Response:
+    """Télécharge le rapport de test au format sélectionné."""
+    format_ = request.args.get("format", "markdown")
+    if format_ not in ("markdown", "pdf"):
+        raise http.APIError(422, ["Choisissez le format Markdown ou PDF."])
+    data = http.api_json("GET", f"/run/{run_id}")
+    if data["status"] != "completed":
+        raise http.APIError(409, ["Le rapport est disponible après la fin de l'exécution."])
+    results = http.api_json("GET", f"/run/{run_id}/results")
+    try:
+        test_report = _report(data, results)
+    except ValueError as error:
+        raise http.APIError(422, [str(error)]) from error
+    if test_report is None:
+        raise http.APIError(404, ["Aucun rapport de test n'est activé pour cette exécution."])
+    content, content_type, extension = (
+        (report.markdown(test_report), "text/markdown; charset=utf-8", "md")
+        if format_ == "markdown"
+        else (report.pdf(test_report), "application/pdf", "pdf")
+    )
+    return Response(content, content_type=content_type, headers={
+        "Content-Disposition": f'attachment; filename="rapport-{run_id}.{extension}"'
+    })
 
 
 @blueprint.post("/runs/<uuid:run_id>/<any(cancel,retry):action>")

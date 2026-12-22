@@ -26,20 +26,57 @@
   {% endfor %}{% endif %}
 </div>
 {% if results %}
+{% if report_error %}<p class="alert" role="alert">Rapport de test : {{ report_error }}</p>{% endif %}
+{% if test_report %}
+<section class="panel padded report">
+  <h2>Rapport de test</h2>
+  <p>Les candidats publiés incluent les décisions et les meilleurs diagnostics sous le seuil ; ils ne représentent pas nécessairement tous les candidats évalués.</p>
+  <form class="actions" method="get" action="{{ url_for('runs.download_report', run_id=run.id) }}">
+    <label for="report-format">Format du rapport</label>
+    <select id="report-format" name="format">
+      <option value="markdown">Markdown</option>
+      <option value="pdf">PDF</option>
+    </select>
+    <button class="secondary" type="submit">Télécharger le rapport</button>
+  </form>
+  {% for section in test_report.sections %}
+    <div class="report-section">
+      <h3>{{ section.title }}</h3>
+      <p>{{ section.description }}</p>
+      {% if section.message %}<p>{{ section.message }}</p>
+      {% elif section.rows %}
+        {% set maximum = section.rows|map(attribute=1)|max %}
+        <ul class="report-chart">
+        {% for label, count in section.rows %}
+          <li><span>{{ label }}</span><progress max="{{ maximum or 1 }}" value="{{ count }}" aria-label="{{ label }} : {{ count }}"></progress><strong>{{ count }}</strong></li>
+        {% endfor %}
+        </ul>
+      {% else %}<p>Aucune donnée à afficher.</p>{% endif %}
+    </div>
+  {% else %}<p>Aucun indicateur sélectionné.</p>{% endfor %}
+</section>
+{% endif %}
 <div class="metrics">
   <div class="panel padded"><strong>{{ results.matches }}</strong><span>Concordances</span></div>
   <div class="panel padded"><strong>{{ results.ambiguous }}</strong><span>Ambiguïtés</span></div>
   <div class="panel padded"><strong>{{ (results.unmatched_left or [])|length + (results.unmatched_right or [])|length }}</strong><span>Sans rapprochement confirmé</span></div>
 </div>
 <section class="panel padded"><h2>Décisions</h2>
-  {% set decision_labels = {'match':'Concordance','ambiguous':'Ambiguïté','below_threshold':'Sous le seuil'} %}
-  {% for decision in results.decisions + (results.below_threshold or []) %}
+  {% for decision in decisions %}
     <details><summary>{{ decision_labels[decision.status] }} · {{ decision.score }} points
       <span class="muted">Gauche {{ decision.left|join(', ') }} · Droite {{ decision.right|join(', ') }}</span></summary>
+      {% if decision.contributions is none %}<p>Détails des scores indisponibles.</p>
+      {% elif decision.contributions %}
+        <h3>Contributions au score</h3>
+        <dl>{% for step in decision.contributions %}
+          <dt>{{ step.label }}</dt>
+          <dd>{% if step.score is none %}Non évaluée{% else %}{{ step.score }} / {{ step.weight }} points{% endif %}</dd>
+        {% endfor %}</dl>
+      {% else %}<p>Aucune étape de score.</p>{% endif %}
       <dl>{% for rule, evaluation in decision.rule_results.items() %}
-        <dt>{{ rule }}</dt><dd>{{ {'passed':'Réussie','failed':'Échouée','not_evaluable':'Non évaluable'}[evaluation] }}</dd>
+        <dt>{{ rule }}</dt><dd>{{ rule_labels[evaluation] }}</dd>
       {% endfor %}</dl>
-      {% for label, operations in [('Gauche',decision.left_operations),('Droite',decision.right_operations)] %}
+      {% for label, operations in decision.operations.items() %}
         {% for operation in operations or [] %}<p><strong>{{ label }} · Ligne {{ operation.line }}</strong></p>
           <dl>{% for key, value in operation.data.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
         {% endfor %}

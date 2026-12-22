@@ -1,7 +1,15 @@
-<div class="columns-grid">
+<div class="columns-grid" data-tabs data-tab-group="/columns">
+  <div class="tabs" role="tablist" aria-label="Fichiers" data-tab-list hidden>
+    {% for side in ('left', 'right') %}
+    <button type="button" role="tab" id="tab-columns-{{ side }}" aria-controls="panel-columns-{{ side }}"
+            data-tab-select="{{ loop.index0 }}">{{ document.sources[side].name or choice_labels[side] }}</button>
+    {% endfor %}
+  </div>
+  <div data-tab-panels>
   {% for side in ('left', 'right') %}
   {% set source = document.sources[side] %}
-  <fieldset class="panel padded column-picker" data-columns="{{ side }}">
+  <fieldset class="panel padded column-picker" data-columns="{{ side }}" data-tab-panel
+            id="panel-columns-{{ side }}">
     <legend>{{ source.name or choice_labels[side] }}</legend>
     <p class="muted small" data-columns-hint="{{ side }}">Aucun fichier analysé pour ce côté : ajoutez les colonnes ci-dessous ou revenez à l’étape « Fichiers ».</p>
     <div class="picker-tools">
@@ -36,4 +44,5 @@
     </div>
   </fieldset>
   {% endfor %}
+  </div>
 </div>

@@ -130,7 +130,7 @@ Chaque règle possède un `id` unique, un `mapping` existant, une `operation`, u
 | Générales | `equal`, `not_equal` | Égalité ou inégalité. |
 | Générales | `contains` | La gauche contient la droite ; pour les nombres, compare les valeurs absolues. |
 | Chaînes | `starts_with`, `ends_with` | La gauche commence ou finit par la droite. |
-| Chaînes | `string_similarity` | `threshold` requis entre 0 et 1 ; `algorithm` vaut `levenshtein` par défaut, seul algorithme pris en charge. |
+| Chaînes | `string_similarity` | `threshold` requis entre 0 et 1 ; `algorithm` : `levenshtein` (défaut), `jaro_winkler` ou `token_set_ratio`. |
 | Chaînes | `regex_match` | `regex_expression` requis ; `regex_flags` facultatif, combinaison de `i`, `m`, `s`, `x`. |
 | Numériques | `numeric_less`, `numeric_greater` | `equal_allowed` facultatif, `false` par défaut. |
 | Numériques | `numeric_tolerance` | `type` ou `type_` requis (`RELATIVE` ou `ABSOLUTE`), jamais les deux ; `value` numérique requis. Tolérance relative calculée par rapport à la valeur droite, qui ne peut être nulle. |

@@ -4,10 +4,20 @@
   <p>Définissez et réutilisez vos méthodes de rapprochement.</p></div>
   <a class="primary" href="{{ url_for('models.edit_model') }}">+ Créer un modèle</a></div>
 <div class="cards">
-{% for model in models %}
+{% for versions in models %}
+  {% set model = versions[0] %}
   <article class="panel padded"><p class="eyebrow">Version {{ model.version }}</p>
     <h2>{{ model.name }}</h2><p class="muted">{{ 'Archivé' if model.archived else choice_labels.get(model.status, model.status) }}</p>
     <a href="{{ url_for('models.edit_model', id=model.id, version=model.version) }}">Ouvrir le modèle →</a>
+    <p class="muted">{{ versions|length }} version{{ 's' if versions|length > 1 else '' }}</p>
+    {% if versions|length > 1 %}
+    <details><summary>Autres versions</summary>
+      {% for version in versions[1:] %}
+      <p><a href="{{ url_for('models.edit_model', id=version.id, version=version.version) }}">Version {{ version.version }}</a>
+        <span class="muted"> · {{ 'Archivé' if version.archived else choice_labels.get(version.status, version.status) }}</span></p>
+      {% endfor %}
+    </details>
+    {% endif %}
   </article>
 {% else %}<div class="panel empty"><strong>Votre bibliothèque est vide.</strong>
   <p>Créez un premier modèle pour comparer deux sources.</p></div>{% endfor %}

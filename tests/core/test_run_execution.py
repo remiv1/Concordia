@@ -7,6 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from threading import Barrier
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
@@ -23,6 +24,7 @@ from models.database.silver import Silver
 from repositories.model import ModelRepository
 from repositories.run import RunRepository
 from test_reconciliation import SCENARIOS
+from ui.api_ui.main import create_app
 
 
 @pytest.fixture
@@ -162,6 +164,63 @@ def test_resultat_ancien_reste_consultable(
     assert response.json()["unmatched_left"] is None
     assert response.json()["below_threshold"] is None
     assert response.json()["decisions"][0]["rule_details"] is None
+
+
+def test_configuration_rapport_provient_du_modele_fige(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Le rapport conserve l'état et les indicateurs du modèle au lancement."""
+    client, factory, payload = queue_api
+    with factory() as session:
+        original = deepcopy(SCENARIOS["model"])
+        original["model"]["status"] = "SURVEY"
+        original["test_report"] = {"enabled": True, "metrics": ["rule_usage"]}
+        ModelRepository(session).update(ModelDocument.model_validate(original))
+    location = _enqueue(client, payload)
+    with factory() as session:
+        updated = deepcopy(original)
+        updated["model"]["status"] = "AUTONOMOUS"
+        updated["test_report"] = {"enabled": False, "metrics": []}
+        ModelRepository(session).update(ModelDocument.model_validate(updated))
+    response = client.get(f"{location}/report-settings")
+    assert response.status_code == 200
+    assert response.json() == {
+        "model_status": "SURVEY",
+        "test_report": {"enabled": True, "metrics": ["rule_usage"]},
+        "rule_ids": [rule["id"] for rule in original["rules"]],
+    }
+    assert client.get(f"/run/{uuid4()}/report-settings").status_code == 404
+
+
+def test_rapport_ui_avec_resultats_core(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """L'atelier produit les deux formats à partir d'une exécution Core réelle."""
+    client, factory, payload = queue_api
+    with factory() as session:
+        document = deepcopy(SCENARIOS["model"])
+        document["test_report"] = {"enabled": True, "metrics": [
+            "decision_distribution", "deterministic_coverage", "rule_usage", "score_distribution",
+        ]}
+        ModelRepository(session).update(ModelDocument.model_validate(document))
+    location = _enqueue(client, payload)
+    _process(factory, location)
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+
+    def api(method: str, endpoint: str) -> Any:
+        response = client.request(method, endpoint)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    run_id = location.rsplit("/", 1)[-1]
+    with app.test_client() as ui, patch("ui.api_ui.http.api_json", side_effect=api):
+        page = ui.get(f"/runs/{run_id}")
+        assert page.status_code == 200
+        assert "Rapport de test" in page.get_data(as_text=True)
+        markdown = ui.get(f"/runs/{run_id}/report").get_data(as_text=True)
+        assert "| Concordance | 1 |" in markdown
+        assert "| quantites_egales | 3 |" in markdown
+        assert ui.get(f"/runs/{run_id}/report?format=pdf").data.startswith(b"%PDF-")
 
 
 def test_resultat_expose_les_operations_non_rapprochees(

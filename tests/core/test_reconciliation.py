@@ -48,7 +48,7 @@ def test_ne_cherche_que_les_formes_activees_par_le_modele() -> None:
     raw["grouping"]["shapes"] = ["N-1"]
     case = SCENARIOS["cases"]["un_vers_plusieurs"]
 
-    assert reconcile(ModelDocument.model_validate(raw), case["left"], case["right"]) == []
+    assert not reconcile(ModelDocument.model_validate(raw), case["left"], case["right"])
 
 
 def test_budget_de_candidats_inclut_paires_et_groupes() -> None:
@@ -172,7 +172,7 @@ def test_diagnostics_conservent_les_meilleurs_candidats_sous_le_seuil() -> None:
 
     decisions, diagnostics = engine.run_with_diagnostics()
 
-    assert decisions == []
+    assert not decisions
     assert [(d.left, d.right, d.score, d.status, d.reason) for d in diagnostics] == [
         ((1,), (2,), 20, "below_threshold", "below_ambiguous_threshold"),
         ((1,), (3,), 20, "below_threshold", "below_ambiguous_threshold"),
@@ -224,8 +224,32 @@ def test_similarite_individuelle_enregistre_mesure_et_contribution(
     assert decision.score_details[0].contribution == score
 
 
+@pytest.mark.parametrize(("algorithm", "left", "right", "similarity", "score"), [
+    ("jaro_winkler", "MARTHA", "MARHTA", 0.9611111111111111, 96.11111111111111),
+    ("token_set_ratio", "ab", "ac", 0.5, 50),
+])
+def test_nouveaux_algorithmes_similarite_dans_le_rapprochement(
+    algorithm: str, left: str, right: str, similarity: float, score: float
+) -> None:
+    """La similarité calculée contribue au score même sous le seuil."""
+    raw = deepcopy(SCENARIOS["model"])
+    del raw["grouping"]
+    raw["rules"][2]["operation"] = "string_similarity"
+    raw["rules"][2]["parameters"] = {"threshold": 1.0, "algorithm": algorithm}
+    raw["decision_policy"] = {
+        "rules": [{"rule": "references_egales", "weight": 100}],
+        "thresholds": {"match": 100, "ambiguous": 0},
+    }
+    decision = reconcile(
+        ModelDocument.model_validate(raw), [{"reference": left}], [{"numero": right}]
+    )[0]
+    assert decision.rule_results["references_egales"] == "failed"
+    assert decision.rule_details["references_egales"].similarity == pytest.approx(similarity)
+    assert float(decision.score) == pytest.approx(score)
+
+
 @pytest.mark.parametrize(("right", "score"), [("abcdefghiX", 100), ("abcdefghXX", 0)])
-def test_similarite_dans_une_combinaison_conserve_la_pondération_booleenne(
+def test_similarite_dans_une_combinaison_conserve_la_ponderation_booleenne(
     right: str, score: int
 ) -> None:
     """Une étape combinée garde son poids entier uniquement si sa condition réussit."""

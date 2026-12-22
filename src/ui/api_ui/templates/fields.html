@@ -5,9 +5,11 @@
   <p class="muted small">{{ label }} : réglage historique conservé tel quel.</p>
 {% elif node.optional and node.value is none %}
   <button class="subtle" type="submit" name="editor_action" value="enable:{{ p }}" formnovalidate>+ {{ label }}</button>
+{% elif node.alternatives|length == 1 and p.startswith('/transformations/') and '/parameters/' in p %}
+  {{ render(node.branch, label) }}
 {% elif node.alternatives %}
   <div class="field">
-    <label for="variant{{ p }}">{{ label or 'Type de valeur' }}</label>
+    <label for="variant{{ p }}">{{ 'Type de valeur · ' ~ label if label else 'Type de valeur' }}</label>
     <select id="variant{{ p }}" name="variant:{{ p }}">
       {% for item in node.alternatives %}
         <option value="{{ loop.index0 }}" {{ 'selected' if loop.index0 == node.index }}>
@@ -21,8 +23,15 @@
 {% elif s.type == 'object' %}
   <fieldset class="section {{ 'root' if not p }}">
     {% if label %}<legend>{{ label }}</legend>{% endif %}
-    <div class="{{ 'editor-grid' if not p else 'fields' }}">
-      {% for name, child in node.children %}{{ render(child, name) }}{% endfor %}
+    {% set parameter_grid = p.endswith('/parameters') and (p.startswith('/rules/') or p.startswith('/transformations/')) %}
+    <div class="{{ 'editor-grid' if not p else 'fields' }}{{ ' identity-authors' if p == '/model/metadata' else '' }}{{ ' mapping-fields' if p.startswith('/mapping/') and p.count('/') == 2 else '' }}{{ ' rule-parameters' if parameter_grid else '' }}{{ ' decision-thresholds' if p in ['/decision_policy/thresholds', '/grouping/decision_policy/thresholds'] else '' }}">
+      {% for name, child in node.children %}
+        {% if p == '/model' and child.path == '/model/version' %}<div class="identity-version-fields">{% endif %}
+        {% if parameter_grid %}<div class="parameter-item{{ ' parameter-wide' if child.path.endswith('/parameters/values') else '' }}">{% endif %}
+        {{ render(child, name) }}
+        {% if parameter_grid %}</div>{% endif %}
+        {% if p == '/model' and child.path == '/model/archived' %}</div>{% endif %}
+      {% endfor %}
     </div>
   </fieldset>
 {% elif s.checkboxes %}
@@ -34,22 +43,81 @@
     {% endfor %}
   </fieldset>
 {% elif s.type == 'array' %}
+  {% set tabbed = p in ['/transformations', '/mapping', '/rules', '/decision_policy/rules', '/grouping/decision_policy/rules'] or (p.startswith('/transformations/') and p.endswith('/pipeline')) %}
+  {% set decisions = p in ['/decision_policy/rules', '/grouping/decision_policy/rules'] %}
+  {% set pipeline = p.startswith('/transformations/') and p.endswith('/pipeline') %}
+  {% set compact_columns = p.startswith('/transformations/') and (p.endswith('/inputs') or p.endswith('/parameters/values')) %}
   <fieldset class="section repeat">
     <legend>{{ s.title or label }}</legend>
+    {% if compact_columns %}<p class="muted small">{{ 'Colonnes disponibles pour les étapes de cette transformation.' if p.endswith('/inputs') else 'Cette étape est appliquée à chaque colonne sélectionnée.' }}</p>{% endif %}
+    {% if tabbed %}
+    <div data-tabs data-tab-group="{{ p }}">
+      <div class="tabs" data-tab-controls hidden>
+        <div role="tablist" aria-label="{{ s.title or label }}" data-tab-list{% if p != '/mapping' %} class="tab-movable"{% endif %}>
+          {% for name, child in node.children %}
+          {% set operation = child.value.get('operation', '') if pipeline else '' %}
+          {% set operation_label = child.schema.properties.operation.labels.get(operation, operation) if operation else '' %}
+          <button type="button" role="tab" id="tab{{ child.path }}" aria-controls="panel{{ child.path }}"
+                  data-tab-select="{{ loop.index0 }}"{% if pipeline and operation %} class="pipeline-tab" title="{{ operation_label }}"{% endif %}>{{ name ~ ' · ' ~ operation_label if operation else (child.value.id or name) }}
+            {% if decisions %}<svg class="tab-stop" data-tab-stop role="img" aria-label="Arrêt si la règle réussit"
+                 viewBox="0 0 24 24" {% if not child.value.stop %}hidden{% endif %}>
+              <path fill="currentColor" d="M8 1h8l7 7v8l-7 7H8l-7-7V8z"></path>
+              <text x="12" y="15" text-anchor="middle" fill="white" font-size="7" font-weight="700">STOP</text>
+            </svg>{% endif %}</button>
+          {% endfor %}
+        </div>
+        {% if p != '/mapping' %}
+        <button class="tab-move" type="submit" name="editor_action" data-tab-move="up" formnovalidate
+                aria-label="Déplacer l'onglet sélectionné vers la gauche">&lt;&lt;</button>
+        <button class="tab-move" type="submit" name="editor_action" data-tab-move="down" formnovalidate
+                aria-label="Déplacer l'onglet sélectionné vers la droite">&gt;&gt;</button>
+        {% endif %}
+        <button class="tab-add" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate
+                aria-label="{{ s.add_label or 'Ajouter un élément' }}">+</button>
+      </div>
+      <div data-tab-panels>
+    {% endif %}
     {% if not node.children %}<p class="muted small">Aucun élément pour le moment.</p>{% endif %}
     {% for name, child in node.children %}
-      <div class="repeat-item">
+      <div class="{{ 'compact-column-row' if compact_columns else 'repeat-item' }}" {% if tabbed %}data-tab-panel id="panel{{ child.path }}"{% endif %}{% if p == '/transformations' %} data-transformation-panel="{{ child.path }}"{% endif %}>
+        {% if compact_columns %}{{ render(child, 'Colonne ' ~ loop.index) }}{% endif %}
         <div class="item-bar">
-          <strong>{{ name }}</strong>
+          {% if not compact_columns %}<strong>{{ name }}</strong>{% endif %}
           <div class="actions">
-            {% if not loop.first %}<button class="subtle" type="submit" name="editor_action" value="up:{{ child.path }}" formnovalidate>Remonter</button>{% endif %}
+            {% if not loop.first and p != '/mapping' %}<button class="subtle" type="submit" name="editor_action" value="up:{{ child.path }}" formnovalidate {% if tabbed %}data-tab-fallback-move aria-label="Déplacer {{ name }} vers la gauche"{% endif %}>{{ '<<' if tabbed else 'Remonter' }}</button>{% endif %}
+            {% if tabbed and p != '/mapping' and not loop.last %}<button class="subtle" type="submit" name="editor_action" value="down:{{ child.path }}" formnovalidate data-tab-fallback-move aria-label="Déplacer {{ name }} vers la droite">>></button>{% endif %}
             <button class="subtle danger" type="submit" name="editor_action" value="remove:{{ child.path }}" formnovalidate>Retirer</button>
           </div>
         </div>
-        {{ render(child, '' if child.schema.type == 'object' else label) }}
+        {% if p == '/transformations' %}
+        <section class="transformation-summary" data-transformation-summary="{{ child.path }}" aria-label="Résumé de la transformation">
+          <strong>Résumé</strong>
+          <dl>
+            <dt>Source</dt><dd data-summary-source>{{ choice_labels.get(child.value.source, child.value.source) or 'À choisir' }}</dd>
+            <dt>Entrées</dt><dd data-summary-inputs>{{ (child.value.inputs or [child.value.input])|reject('none')|reject('equalto', '')|join(', ') or 'À choisir' }}</dd>
+            <dt>Sortie</dt><dd data-summary-output>{{ child.value.output or (child.value.input ~ ' (modifiée)' if child.value.input else 'À définir') }}</dd>
+          </dl>
+          {% if child.value.pipeline %}<ol class="summary-steps">
+            {% for operation in child.value.pipeline %}
+            {% set operation_index = loop.index0 %}
+            {% set operation_schema = child.schema.properties.pipeline.entries[loop.index0].properties.operation %}
+            <li>{{ operation_schema.labels.get(operation.operation, operation.operation) or 'Opération à choisir' }}
+              {% for parameter, value in (operation.parameters or {}).items() if value is not none and value != '' %}
+              <span> · {{ field_labels.get(parameter, parameter) }} :
+                <span data-summary-field="{{ child.path }}/pipeline/{{ operation_index }}/parameters/{{ parameter }}">{{ value|join(', ') if value is sequence and value is not string else choice_labels.get(value, value) if value is string and parameter in ['target_type', 'rounding'] else value }}</span></span>
+              {% endfor %}
+            </li>
+            {% endfor %}
+          </ol>{% endif %}
+        </section>
+        {% endif %}
+        {% if not compact_columns %}{{ render(child, '' if child.schema.type == 'object' else label) }}{% endif %}
       </div>
     {% endfor %}
-    <button class="subtle" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate>+ {{ s.add_label or 'Ajouter un élément' }}</button>
+    {% if tabbed %}</div>{% endif %}
+    <button class="subtle" type="submit" name="editor_action" value="add:{{ p }}" formnovalidate
+            {% if tabbed %}data-tab-fallback-add{% endif %}>+ {{ s.add_label or 'Ajouter un élément' }}</button>
+    {% if tabbed %}</div>{% endif %}
   </fieldset>
 {% else %}
   <div class="field">

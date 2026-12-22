@@ -10,6 +10,12 @@ from __future__ import annotations
 
 import re
 
+from rapidfuzz import fuzz
+from rapidfuzz.distance import JaroWinkler
+
+
+SIMILARITY_ALGORITHMS = ("levenshtein", "jaro_winkler", "token_set_ratio")
+
 
 class Stringal:
     """Classe pour les règles de chaînes de caractères.
@@ -17,7 +23,7 @@ class Stringal:
     .. methods::
         - `starts_with`: Vérifie si la chaîne gauche commence par la droite.
         - `ends_with`: Vérifie si la chaîne gauche se termine par la droite.
-        - `string_similarity`: Évalue une similarité normalisée de Levenshtein.
+        - `string_similarity`: Évalue une similarité normalisée entre deux chaînes.
         - `regex_match`: Vérifie une expression régulière sur les deux chaînes.
     """
 
@@ -54,11 +60,11 @@ class Stringal:
         threshold: float,
         algorithm: str = "levenshtein",
     ) -> bool:
-        """Vérifie la similarité de Levenshtein normalisée entre les deux chaînes.
+        """Vérifie la similarité normalisée entre les deux chaînes.
 
         :param threshold: Seuil inclusif compris entre 0 et 1.
         :type threshold: float
-        :param algorithm: Algorithme à utiliser ; seul ``levenshtein`` est pris en charge.
+        :param algorithm: ``levenshtein``, ``jaro_winkler`` ou ``token_set_ratio``.
         :type algorithm: str
 
         :returns: ``True`` si la similarité atteint le seuil.
@@ -85,15 +91,19 @@ class Stringal:
         """
         if not 0 <= threshold <= 1:
             raise ValueError("Le seuil de similarité doit être compris entre 0 et 1.")
-        if algorithm != "levenshtein":
+        if algorithm not in SIMILARITY_ALGORITHMS:
             raise ValueError(f"Algorithme de similarité non pris en charge : {algorithm}.")
 
         longest_length = max(len(self.left), len(self.right))
         if longest_length == 0:
             similarity = 1.0
-        else:
+        elif algorithm == "levenshtein":
             distance = _levenshtein_distance(self.left, self.right)
             similarity = 1 - distance / longest_length
+        elif algorithm == "jaro_winkler":
+            similarity = JaroWinkler.normalized_similarity(self.left, self.right, processor=None)
+        else:
+            similarity = fuzz.token_set_ratio(self.left, self.right, processor=None) / 100
         return similarity >= threshold, similarity
 
     def regex_match(

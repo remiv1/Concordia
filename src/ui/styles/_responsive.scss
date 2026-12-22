@@ -1,0 +1,19 @@
+// Adaptation des mises en page aux écrans étroits.
+@media (max-width: 700px) {
+  .editor-grid, .two-col {
+    grid-template-columns: 1fr;
+  }
+  .sources-grid {
+    grid-template-rows: none;
+  }
+  .source-card {
+    grid-row: auto;
+    grid-template-rows: none;
+  }
+  .workspace {
+    display: none;
+  }
+  th, td {
+    padding: .55rem;
+  }
+}

@@ -17,6 +17,7 @@ from typing import Any, Callable, Literal, TypeVar, cast, get_origin, get_type_h
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from functions.rules import MAPPER as RULES
+from functions.rules.stringal import SIMILARITY_ALGORITHMS
 from functions.transformation import MAPPER as TRANSFORMATIONS
 from functions.transformation import get_class_and_method
 from functions.transformation.general import CAST_TYPES, General, RoundingType
@@ -553,7 +554,7 @@ class ModelValidator:
                 (*location, "parameters", "threshold"), "Le seuil doit être compris entre 0 et 1."
             )
         algorithm = parameters.get("algorithm", "levenshtein")
-        if isinstance(algorithm, str) and algorithm != "levenshtein":
+        if isinstance(algorithm, str) and algorithm not in SIMILARITY_ALGORITHMS:
             self._add_error(
                 (*location, "parameters", "algorithm"),
                 "Algorithme de similarité non pris en charge.",

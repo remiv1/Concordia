@@ -28,7 +28,7 @@ from pydantic import (
     model_validator,
 )
 
-from .model import Thresholds
+from .model import ModelStatus, Thresholds
 
 
 type JsonScalar = StrictStr | StrictInt | StrictFloat | StrictBool | None
@@ -124,6 +124,14 @@ class RunDetails(_RunReferences):
     left_silver_id: UUID | None
     right_silver_id: UUID | None
     error: RunError | None
+
+
+class RunReportSettings(BaseModel):
+    """Expose la configuration du rapport figée au lancement du run."""
+
+    model_status: ModelStatus
+    test_report: list[Any] | dict[str, Any]
+    rule_ids: list[str]
 
 
 class AuditOperation(BaseModel):

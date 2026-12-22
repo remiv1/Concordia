@@ -4,21 +4,46 @@
 <div class="hero"><div><p class="eyebrow">Nouveau rapprochement</p><h1>Comparer deux sources</h1>
 <p>Choisissez le modèle et importez vos deux fichiers. Concordia s’occupe de la préparation.</p></div></div>
 {% if models %}
-<form class="panel padded fields" action="{{ url_for('runs.start_run') }}" method="post" enctype="multipart/form-data"
+<form class="panel padded fields" action="{{ url_for('runs.new_run') }}" method="get">
+  <div class="field"><label for="model">Modèle à appliquer</label><select name="model" id="model"
+      data-run-model hx-get="{{ url_for('runs.new_run') }}" hx-trigger="change" hx-target="#main"
+      hx-swap="outerHTML" hx-sync="this:replace" required>
+    <option value="">— Sélectionner —</option>
+    {% for versions in models %}<optgroup label="{{ versions[0].name }}">
+      {% for model in versions %}<option value='{{ [model.id, model.version]|tojson }}'
+        {% if selected and selected.id == model.id and selected.version == model.version %}selected{% endif %}>Version {{ model.version }}</option>{% endfor %}
+    </optgroup>{% endfor %}
+  </select></div>
+  <button class="secondary" type="submit" data-run-model-confirm>Afficher les sources</button>
+</form>
+<form {% if selected %}class="panel padded fields" data-run-files{% endif %}
+      action="{{ url_for('runs.start_run') }}" method="post" enctype="multipart/form-data"
       hx-post="{{ url_for('runs.start_run') }}" hx-encoding="multipart/form-data" hx-target="#main" hx-swap="outerHTML">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="field"><label for="model">Modèle à appliquer</label><select name="model" id="model" required>
-    <option value="">— Sélectionner —</option>
-    {% for model in models %}<option value='{{ [model.id, model.version]|tojson }}'>{{ model.name }} · {{ model.version }}</option>{% endfor %}
-  </select></div>
-  <div class="two-col">
+  {% if selected %}
+  <input type="hidden" name="model" value='{{ [selected.id, selected.version]|tojson }}'>
+  <h2>Fichiers pour {{ selected.name }} · version {{ selected.version }}</h2>
+  <div class="two-col sources-grid">
     {% for side, label in [('left','Gauche'),('right','Droite')] %}
-      <div class="file-card field"><label for="{{ side }}">Fichier · {{ label }}</label>
-        <input required id="{{ side }}" type="file" name="{{ side }}" accept=".csv,.xlsx,.json">
-        <small>CSV, Excel ou JSON</small></div>
+      {% set source = sources[side] %}
+      <div class="panel padded source-card" data-run-file-card>
+        <h3>Source {{ label|lower }}</h3>
+        <label class="dropzone" data-dropzone="{{ side }}">
+          <input required id="{{ side }}" type="file" name="{{ side }}" accept=".csv,.xlsx,.json" data-run-file>
+          <span class="dropzone-title">Déposez un fichier CSV, Excel ou JSON</span>
+          <span class="muted small">ou cliquez pour le choisir</span>
+        </label>
+        <output class="file-status" data-run-file-status aria-live="polite"></output>
+        <div><button class="subtle danger" type="button" data-run-file-clear hidden>Oublier ce fichier</button></div>
+        <div class="fields">
+          <div><strong>{{ source.name }}</strong>{% if source.description %}
+            <p class="muted small">{{ source.description }}</p>{% endif %}</div>
+        </div>
+      </div>
     {% endfor %}
   </div>
   <div class="actions"><button class="primary">Lancer le rapprochement</button></div>
+  {% endif %}
 </form>
 {% else %}<div class="panel empty"><p>Créez d’abord un modèle de rapprochement.</p>
 <a class="primary" href="{{ url_for('models.edit_model') }}">Créer un modèle</a></div>{% endif %}

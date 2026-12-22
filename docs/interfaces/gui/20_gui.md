@@ -31,24 +31,39 @@ Les mêmes options fonctionnent avec Docker. Adapter les URL si les APIs sont h�
 
 Le build compile le SCSS et embarque la version verrouillée de HTMX. L'image exécute ces étapes automatiquement ; le navigateur charge les ressources depuis l'atelier, sans CDN.
 
+Les ressources JavaScript de `src/ui/api_ui/static` sont organisées autour de `ui.js` :
+`file-preview.js` analyse les fichiers d'exemple, `run-files.js` gère les fichiers
+d'exécution, `tabs.js` les onglets et `editor.js` les transitions, résumés et erreurs HTMX.
+Les écouteurs restent délégués pour fonctionner après les remplacements HTMX.
+Dans `src/ui/styles`, `ui.scss` assemble les partiels de base, formulaires, éditeur
+et adaptation mobile dans l'ordre de la cascade.
+
 Le jeton des APIs reste côté serveur. L'atelier local ne gère pas les comptes : ne pas l'exposer publiquement. En cas de déploiement partagé, le placer derrière un proxy avec authentification et HTTPS, et activer `CONCORDIA_UI_HTTPS=true`. Flask-WTF vérifie le jeton CSRF de la session pour `POST`, `PUT`, `PATCH` et `DELETE`, y compris via HTMX. Sans jeton valide, l'atelier renvoie `403` avant d'appeler un service. Si le formulaire est resté ouvert plus d'une heure sans être actualisé, recharger la page pour obtenir un nouveau jeton.
 
 ## Construire et utiliser un modèle
 
+Dans **Modèles**, chaque carte regroupe les versions d'un même modèle. La version la plus récente est affichée directement ; les autres sont accessibles en dépliant **Autres versions**. Les statuts et les versions archivées restent visibles.
+
 Dans **Modèles**, choisir **Créer un modèle**. L'assistant guide la saisie en huit étapes. Le fil d'étapes en haut de page permet de revenir à tout moment sur une étape déjà saisie ; chaque passage conserve le brouillon, y compris les sections non affichées.
 
-1. **Identité** : nom, description et responsables du modèle. L'identifiant et la première version sont générés automatiquement.
+1. **Identité** : nom, description, auteur et responsable de l'auteur. L'identifiant et la première version sont générés automatiquement.
 2. **Fichiers** : déposer (ou choisir) un fichier d'exemple CSV ou JSON pour chaque côté et nommer les sources. Le fichier est lu **uniquement par le navigateur** et n'est jamais envoyé au serveur : seules la liste des colonnes, quelques exemples et un type proposé sont conservés dans l'onglet (`sessionStorage`). Les CSV sont analysés sur leurs 5 premiers Mo (séparateur détecté parmi `,`, `;`, tabulation et `|`) ; les JSON (tableau d'objets) doivent faire moins de 20 Mo.
 3. **Colonnes** : cocher les colonnes utiles et vérifier leur type. Une colonne peut aussi être ajoutée à la main, sans fichier.
-4. **Préparation** : ajouter, au besoin, des transformations ordonnées. Choisir les colonnes d'entrée et une colonne de sortie, puis les opérations et leurs réglages. Pour une opération sur plusieurs colonnes, sélectionner les colonnes à modifier dans les étapes intermédiaires et une seule dans l'étape finale.
+4. **Préparation** : ajouter, au besoin, des transformations ordonnées. Choisir les colonnes d'entrée et une colonne de sortie, puis les opérations et leurs réglages. Un résumé présente la source, les entrées, la sortie et les étapes configurées. Pour une opération sur plusieurs colonnes, sélectionner les colonnes à modifier dans les étapes intermédiaires et une seule dans l'étape finale.
 5. **Correspondances** : associer les colonnes de gauche et de droite qui décrivent la même information.
 6. **Règles** : choisir comment comparer chaque correspondance.
 7. **Décision** : ordonner les règles, leur attribuer un poids et fixer les seuils. Activer les rapprochements groupés si nécessaire, avec leurs tailles, sommes et seuils.
 8. **Rapport de test** : choisir les indicateurs produits pendant la phase de test (répartition des décisions, part décidée par une règle bloquante, utilisation des règles, répartition des scores).
 
+Les colonnes des deux fichiers, les transformations et leurs étapes, les correspondances, les règles et les étapes de décision sont présentées dans des onglets. Les boutons « + », « << » et « >> » permettent respectivement d'ajouter et de déplacer les éléments lorsque leur ordre est pertinent. Un pictogramme signale les étapes de décision qui arrêtent le traitement lorsqu'elles réussissent. Sans JavaScript, tous les panneaux restent accessibles.
+
 **Vérifier le modèle** est disponible à chaque étape ; en cas d'erreur, l'assistant ouvre l'étape concernée. **Enregistrer le modèle** se trouve à la dernière étape (et à chaque étape lors d'une modification). L'éditeur n'exige ni YAML ni JSON. Le passage d'une étape à l'autre est animé par un glissement, désactivé si le système demande de réduire les animations.
 
-Dans **Exécutions**, lancer un rapprochement avec deux fichiers. Ouvrir ensuite l'exécution pour suivre son état, examiner les décisions, auditer les deux sources ou télécharger le résultat en CSV, JSON ou SQL.
+Dans **Exécutions**, choisir un modèle et sa version pour afficher les deux sources, leurs descriptions et leurs zones de dépôt. La liste regroupe les versions non archivées sous chaque modèle, de la plus récente à la plus ancienne. Les fichiers CSV, Excel ou JSON sont transmis au lancement ; changer de modèle ou de version efface la sélection des fichiers. Sans JavaScript, valider le choix avec **Afficher les sources**. Ouvrir ensuite l'exécution pour suivre son état, examiner les décisions, auditer les deux sources ou télécharger le résultat en CSV, JSON ou SQL.
+
+Pour une exécution terminée dont le modèle figé était en état **TEST** ou **SURVEY**, le rapport activé présente les indicateurs sélectionnés sous forme de graphiques. Le téléchargement propose Markdown par défaut ou PDF. Les indicateurs portent sur les candidats publiés : décisions et meilleurs diagnostics sous le seuil, pas nécessairement tous les candidats évalués. L'utilisation d'une règle compte les candidats publiés pour lesquels son évaluation a été tentée, y compris lorsqu'elle n'était pas évaluable ; la part bloquante compte ceux dont une étape bloquante a arrêté l'évaluation. Lorsque les détails de score sont absents d'un ancien résultat, cette part est signalée comme indisponible.
+
+La répartition des scores utilise les seuils propres à chaque candidat : au moins le seuil de validation, entre les seuils d'ambiguïté et de validation, ou sous le seuil d'ambiguïté. Les candidats historiques dont les seuils manquent sont comptés séparément. Les décisions sont triées par score exact décroissant ; leurs scores et les contributions de chaque étape sont affichés à deux décimales dans la page et les téléchargements. Une étape groupant plusieurs règles conserve une contribution commune ; une étape non évaluée ou un détail absent est indiqué explicitement. Les données détaillées des opérations restent dans la page et ne sont pas incluses dans le rapport téléchargé.
 
 Pour les modèles historiques, les rapports structurés non saisis dans l'interface sont conservés sans modification.
 

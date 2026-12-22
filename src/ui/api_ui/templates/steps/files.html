@@ -1,5 +1,5 @@
 {% from "fields.html" import render with context %}
-<div class="two-col">
+<div class="two-col sources-grid">
   {% for label, node in tree.children[0][1].children %}
   {% set side = node.path.rsplit('/', 1)[-1] %}
   <div class="panel padded source-card" data-file-card="{{ side }}">
@@ -12,7 +12,7 @@
     <output class="file-status" data-file-status="{{ side }}" aria-live="polite">
       <noscript>Activez JavaScript pour analyser un fichier dans votre navigateur.</noscript>
     </output>
-    <button class="subtle danger" type="button" data-file-clear="{{ side }}" hidden>Oublier ce fichier</button>
+    <div><button class="subtle danger" type="button" data-file-clear="{{ side }}" hidden>Oublier ce fichier</button></div>
     <div class="fields">{% for name, child in node.children %}{{ render(child, 'Nom de la source' if name == 'Nom' else name) }}{% endfor %}</div>
   </div>
   {% endfor %}
