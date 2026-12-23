@@ -59,7 +59,12 @@ def test_creation_assistee_valide_et_sans_persistance(
         response = client.post("/ai/creation", json={
             "document": doc, "samples": {"left": sample, "right": sample},
         })
-        assert "responsable-fictif" not in generate.call_args.args[0]
+        prompt = generate.call_args.args[0]
+        assert "responsable-fictif" not in prompt
+        assert "cast vers date ou datetime" in prompt
+        assert "format_" in prompt
+        assert "ne choisis pas arbitrairement" in prompt
+        assert generate.call_count == 1
     assert response.status_code == 200
     assert response.json()["warning"] is None
     assert response.json()["proposal"]["document"] == doc
@@ -85,6 +90,62 @@ def test_creation_signale_reponse_invalide_ou_service_absent(
     assert invalid["warning"]["code"] == "invalid_response"
     assert unavailable["proposal"] is None
     assert unavailable["warning"]["code"] == "unavailable"
+
+
+def test_creation_signale_les_diagnostics_du_modele_invalide(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """Les diagnostics métier sont retournés sans enregistrer la proposition."""
+    factory = queue_api[1]
+    proposed = deepcopy(SCENARIOS["model"])
+    proposed["rules"][0]["mapping"] = "mapping-inconnu"
+    sample = {"total": 1, "rows": [{"valeur": "exemple"}]}
+    payload = {"document": SCENARIOS["model"], "samples": {"left": sample, "right": sample}}
+    with _client(factory) as client, patch(
+        "api_ai.workflows.generate", return_value=_response(proposed),
+    ) as generate:
+        result = client.post("/ai/creation", json=payload).json()
+    assert generate.call_count == 2
+    assert result["proposal"] is None
+    assert result["warning"]["code"] == "invalid_response"
+    assert any(
+        issue["loc"] == ["body", "rules", 0, "mapping"]
+        and "mapping-inconnu" in issue["msg"]
+        for issue in result["warning"]["details"]
+    )
+    with factory() as session:
+        assert len(ModelRepository(session).list_models()) == 1
+
+
+def test_creation_corrige_une_proposition_invalide_une_seule_fois(
+    queue_api: tuple[TestClient, sessionmaker[Session], dict[str, str]], # pylint: disable=W0621
+) -> None:
+    """La correction reçoit les diagnostics et reste soumise à la validation."""
+    factory = queue_api[1]
+    invalid = deepcopy(SCENARIOS["model"])
+    invalid["transformations"] = [{
+        "source": "left", "input": "reference",
+        "pipeline": [{"operation": "cast", "parameters": {"target_type": "date"}}],
+    }]
+    corrected = deepcopy(invalid)
+    corrected["transformations"][0]["pipeline"][0]["parameters"]["format_"] = "%Y-%m-%d"
+    sample = {"total": 1, "rows": [{"valeur": "exemple"}]}
+    payload = {"document": SCENARIOS["model"], "samples": {"left": sample, "right": sample}}
+    with _client(factory) as client, patch(
+        "api_ai.workflows.generate",
+        side_effect=[_response(invalid), _response(corrected)],
+    ) as generate:
+        result = client.post("/ai/creation", json=payload).json()
+    assert result["warning"] is None
+    assert result["proposal"]["document"] == corrected
+    assert generate.call_count == 2
+    correction_prompt = generate.call_args_list[1].args[0]
+    assert "proposition_precedente" in correction_prompt
+    assert "diagnostics" in correction_prompt
+    assert "format_ est requis pour une conversion de date" in correction_prompt
+    assert generate.call_args_list[0].kwargs == generate.call_args_list[1].kwargs
+    with factory() as session:
+        assert len(ModelRepository(session).list_models()) == 1
 
 
 def test_evolution_sans_reponse_n_enregistre_pas_de_proposition(

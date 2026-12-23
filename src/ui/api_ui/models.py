@@ -141,10 +141,14 @@ def new_version() -> str:
                    base_version=base_version, source_version=source_version)
 
 
-def _proposals_page(model_id: str, warning: str | None = None) -> str:
+def _proposals_page(
+    model_id: str, warning: str | None = None, details: list[str] | None = None,
+) -> str:
     model = http.api_json("GET", f"/model/{quote(model_id, safe='')}")["document"]
     proposals = http.api_json("GET", "/ai/proposals", "ai", params={"model_id": model_id}) # pylint: disable=W0621
-    return http.page("ai_proposals.html", model=model, proposals=proposals, warning=warning)
+    return http.page(
+        "ai_proposals.html", model=model, proposals=proposals, warning=warning, details=details,
+    )
 
 
 @blueprint.get("/models/proposals")
@@ -164,7 +168,9 @@ def generate_proposal() -> str | Response:
         raise http.APIError(400, [_CHOOSE_MODEL])
     result = http.api_json("POST", "/ai/proposals", "ai", params={"model_id": model_id})
     if result["warning"] is not None:
-        return _proposals_page(model_id, warning=result["warning"]["message"])
+        warning = result["warning"]
+        details = http.format_details(warning["details"]) if warning.get("details") else None
+        return _proposals_page(model_id, warning=warning["message"], details=details)
     return http.redirect(".proposals", id=model_id)
 
 
@@ -227,7 +233,11 @@ def _submit_ai_creation(doc: dict[str, Any], operations: dict[str, Any], step: i
     except http.APIError as error:
         return _editor(doc, operations, False, step, errors=error.details)
     if result["warning"] is not None:
-        return _editor(doc, operations, False, step, errors=[result["warning"]["message"]])
+        warning = result["warning"]
+        errors = [warning["message"]]
+        if warning.get("details"):
+            errors.extend(http.format_details(warning["details"]))
+        return _editor(doc, operations, False, step, errors=errors)
     return _editor(
         result["proposal"]["document"], operations, False,
         notice=result["proposal"]["explanation"],

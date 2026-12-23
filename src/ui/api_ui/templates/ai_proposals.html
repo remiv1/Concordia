@@ -3,7 +3,9 @@
 <a class="back" href="{{ url_for('models.models') }}">← Modèles</a>
 <div class="hero"><div><p class="eyebrow">Évolutions assistées</p>
   <h1>{{ model.model.name }}</h1><p>Version courante {{ model.model.version }}</p></div></div>
-{% if warning %}<div class="alert" role="alert">{{ warning }}</div>{% endif %}
+{% if warning %}<div class="alert" role="alert">{{ warning }}
+  {% if details %}<ul>{% for detail in details %}<li>{{ detail }}</li>{% endfor %}</ul>{% endif %}
+</div>{% endif %}
 <section class="panel padded">
   <p>L'analyse transmet au fournisseur IA configuré les décisions humaines, leurs justifications
     et les valeurs des opérations concernées pour tous les runs de cette version.</p>

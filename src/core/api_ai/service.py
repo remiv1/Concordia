@@ -43,6 +43,7 @@ class AIWarning:
 
     code: AIWarningCode
     message: str
+    details: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)

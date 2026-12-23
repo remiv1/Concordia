@@ -5,12 +5,28 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from functions.catalog import catalog
 from test_editor import FormParser
+from ui.api_ui import editor, http
 from ui.api_ui.main import create_app
+
+
+def test_delai_ia_tient_compte_de_la_correction() -> None:
+    """Le délai IA configurable n'affecte pas les autres services."""
+    app = create_app({
+        "TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token",
+        "AI_READ_TIMEOUT": 360.0,
+    })
+    with app.app_context(), patch(
+        "ui.api_ui.http.requests.request", return_value=Mock(status_code=200),
+    ) as request:
+        http.api("POST", "/ai/creation", "ai")
+        http.api("GET", "/model")
+    assert request.call_args_list[0].kwargs["timeout"] == (5, 360.0)
+    assert request.call_args_list[1].kwargs["timeout"] == (5, 120)
 
 
 def test_creation_assistee_affiche_un_brouillon_sans_enregistrer() -> None:
@@ -45,6 +61,67 @@ def test_creation_assistee_affiche_un_brouillon_sans_enregistrer() -> None:
     assert "Proposition" in response.get_data(as_text=True)
     assert "À vérifier." in response.get_data(as_text=True)
     assert ("POST", "/model") not in requests
+
+
+def test_creation_assistee_affiche_les_diagnostics_sans_enregistrer() -> None:
+    """L'éditeur affiche les diagnostics d'une proposition rejetée."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    requests: list[tuple[str, str]] = []
+    sample = {"total": 1, "rows": [{"valeur": "exemple"}]}
+
+    def api(method: str, endpoint: str, service: str = "core", **kwargs: Any) -> Any: # pylint: disable=W0613
+        requests.append((method, endpoint))
+        if endpoint == "/model/operations":
+            return catalog().model_dump()
+        assert (method, endpoint, service) == ("POST", "/ai/creation", "ai")
+        return {
+            "proposal": None,
+            "warning": {
+                "code": "invalid_response", "message": "Modèle invalide.",
+                "details": [{"loc": ["body", "rules", 0, "mapping"], "msg": "Mapping inconnu."}],
+            },
+        }
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        form = FormParser()
+        form.feed(client.get("/models/edit").get_data(as_text=True))
+        response = client.post("/models/edit", data={
+            **form.form, "editor_action": "ai_create",
+            "ai_samples": json.dumps({"left": sample, "right": sample}),
+        })
+    assert response.status_code == 200
+    assert "Modèle invalide." in response.get_data(as_text=True)
+    assert "Mapping inconnu." in response.get_data(as_text=True)
+    assert ("POST", "/model") not in requests
+
+
+def test_evolution_affiche_les_diagnostics() -> None:
+    """La page des évolutions affiche les diagnostics d'une proposition rejetée."""
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "CORE_TOKEN": "test-token"})
+    document = editor.new_model()
+    model_id = document["model"]["id"]
+
+    def api(method: str, endpoint: str, service: str = "core", **kwargs: Any) -> Any: # pylint: disable=W0613
+        if endpoint == f"/model/{model_id}":
+            return {"document": document}
+        if method == "GET" and endpoint == "/ai/proposals":
+            return []
+        assert (method, endpoint, service) == ("POST", "/ai/proposals", "ai")
+        return {
+            "proposal": None,
+            "warning": {
+                "code": "invalid_response", "message": "Modèle invalide.",
+                "details": [{"loc": ["body", "rules", 0], "msg": "Règle inconnue."}],
+            },
+        }
+
+    with app.test_client() as client, patch("ui.api_ui.http.api_json", side_effect=api):
+        form = FormParser()
+        form.feed(client.get(f"/models/proposals?id={model_id}").get_data(as_text=True))
+        response = client.post("/models/proposals", data=form.form)
+    assert response.status_code == 200
+    assert "Modèle invalide." in response.get_data(as_text=True)
+    assert "Règle inconnue." in response.get_data(as_text=True)
 
 
 def test_proposition_perimee_ne_s_ouvre_pas_dans_l_editeur() -> None:

@@ -29,7 +29,8 @@ def _locations(data: Any) -> list[list[str]]:
     ]
 
 
-def _details(data: Any) -> list[str]:
+def format_details(data: Any) -> list[str]:
+    """Formate les diagnostics d'un service pour l'interface."""
     if isinstance(data, list):
         messages: list[str] = []
         for item in cast(list[object], data):
@@ -59,7 +60,8 @@ def api(method: str, path: str, service: str = "core", **kwargs: Any) -> request
         response = requests.request(
             method, base_url.rstrip("/") + path,
             headers={"Authorization": f"Bearer {config['CORE_TOKEN']}"},
-            timeout=(5, 120), allow_redirects=False, **kwargs,
+            timeout=(5, cast(float, config["AI_READ_TIMEOUT"]) if service == "ai" else 120),
+            allow_redirects=False, **kwargs,
         )
     except requests.RequestException as error:
         raise APIError(502, [f"Le service {service} est injoignable."]) from error
@@ -71,7 +73,7 @@ def api(method: str, path: str, service: str = "core", **kwargs: Any) -> request
         detail = cast(dict[str, object], data).get("detail") if isinstance(data, dict) else None
         raise APIError(
             response.status_code if 400 <= response.status_code < 600 else 502,
-            _details(detail), _locations(detail),
+            format_details(detail), _locations(detail),
         )
     return response
 
