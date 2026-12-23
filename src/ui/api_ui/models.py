@@ -15,6 +15,7 @@ blueprint = Blueprint("models", __name__)
 _MODEL_ENDPOINT = "/model"
 _OPERATIONS_ENDPOINT = "/model/operations"
 _MODELS_VIEW = ".models"
+_CHOOSE_MODEL = "Choisissez un modèle."
 
 
 def group_versions(versions: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -124,7 +125,7 @@ def new_version() -> str:
     """Prépare une nouvelle version à partir d'une version enregistrée."""
     model_id = request.args.get("id")
     if not model_id:
-        raise http.APIError(400, ["Choisissez un modèle."])
+        raise http.APIError(400, [_CHOOSE_MODEL])
     path = f"/model/{quote(model_id, safe='')}"
     latest = http.api_json("GET", path)["document"]
     base_version = latest["model"]["version"]
@@ -142,7 +143,7 @@ def new_version() -> str:
 
 def _proposals_page(model_id: str, warning: str | None = None) -> str:
     model = http.api_json("GET", f"/model/{quote(model_id, safe='')}")["document"]
-    proposals = http.api_json("GET", "/ai/proposals", "ai", params={"model_id": model_id})
+    proposals = http.api_json("GET", "/ai/proposals", "ai", params={"model_id": model_id}) # pylint: disable=W0621
     return http.page("ai_proposals.html", model=model, proposals=proposals, warning=warning)
 
 
@@ -151,7 +152,7 @@ def proposals() -> str:
     """Affiche les propositions d'évolution d'un modèle."""
     model_id = request.args.get("id")
     if not model_id:
-        raise http.APIError(400, ["Choisissez un modèle."])
+        raise http.APIError(400, [_CHOOSE_MODEL])
     return _proposals_page(model_id)
 
 
@@ -160,7 +161,7 @@ def generate_proposal() -> str | Response:
     """Demande une analyse des décisions humaines de la version courante."""
     model_id = request.form.get("model_id", "")
     if not model_id:
-        raise http.APIError(400, ["Choisissez un modèle."])
+        raise http.APIError(400, [_CHOOSE_MODEL])
     result = http.api_json("POST", "/ai/proposals", "ai", params={"model_id": model_id})
     if result["warning"] is not None:
         return _proposals_page(model_id, warning=result["warning"]["message"])
@@ -214,6 +215,45 @@ def _submit_read_only(
     return http.redirect(_MODELS_VIEW)
 
 
+def _submit_ai_creation(doc: dict[str, Any], operations: dict[str, Any], step: int) -> str:
+    try:
+        samples = json.loads(request.form.get("ai_samples", ""))
+    except ValueError as error:
+        raise http.APIError(400, ["Sélectionnez les deux fichiers pour l'IA."]) from error
+    try:
+        result = http.api_json(
+            "POST", "/ai/creation", "ai", json={"document": doc, "samples": samples},
+        )
+    except http.APIError as error:
+        return _editor(doc, operations, False, step, errors=error.details)
+    if result["warning"] is not None:
+        return _editor(doc, operations, False, step, errors=[result["warning"]["message"]])
+    return _editor(
+        result["proposal"]["document"], operations, False,
+        notice=result["proposal"]["explanation"],
+    )
+
+
+def _persist_document(
+    doc: dict[str, Any], editing: bool, action: str,
+    base_version: str | None, proposal_id: str | None,
+) -> Response | None:
+    _validate(doc, editing)
+    if base_version is not None:
+        params: dict[str, str | bool] = {"base_version": base_version}
+        if proposal_id is not None:
+            params["proposal_id"] = proposal_id
+        if action == "validate":
+            params["dry_run"] = True
+        http.api_json("PUT", _MODEL_ENDPOINT, params=params, json=doc)
+        if action == "save":
+            return http.redirect(_MODELS_VIEW)
+    if action == "save":
+        http.api_json("PUT" if editing else "POST", _MODEL_ENDPOINT, json=doc)
+        return http.redirect(_MODELS_VIEW)
+    return None
+
+
 @blueprint.post("/models/edit")
 def submit_model() -> str | Response:
     """Met à jour l'étape courante, change d'étape, vérifie ou enregistre le brouillon."""
@@ -242,39 +282,14 @@ def submit_model() -> str | Response:
         return _editor(doc, operations, editing, target, step, base_version=base_version,
                        source_version=source_version, proposal_id=proposal_id)
     if action == "ai_create" and not editing:
-        try:
-            samples = json.loads(request.form.get("ai_samples", ""))
-        except ValueError as error:
-            raise http.APIError(400, ["Sélectionnez les deux fichiers pour l'IA."]) from error
-        try:
-            result = http.api_json(
-                "POST", "/ai/creation", "ai", json={"document": doc, "samples": samples},
-            )
-        except http.APIError as error:
-            return _editor(doc, operations, False, step, errors=error.details)
-        if result["warning"] is not None:
-            return _editor(doc, operations, False, step, errors=[result["warning"]["message"]])
-        return _editor(
-            result["proposal"]["document"], operations, False,
-            notice=result["proposal"]["explanation"],
-        )
+        return _submit_ai_creation(doc, operations, step)
     if action not in ("validate", "save"):
         return _editor(doc, operations, editing, step, base_version=base_version,
                        source_version=source_version, proposal_id=proposal_id)
     try:
-        _validate(doc, editing)
-        if base_version is not None:
-            params: dict[str, str | bool] = {"base_version": base_version}
-            if proposal_id is not None:
-                params["proposal_id"] = proposal_id
-            if action == "validate":
-                params["dry_run"] = True
-            http.api_json("PUT", _MODEL_ENDPOINT, params=params, json=doc)
-            if action == "save":
-                return http.redirect(_MODELS_VIEW)
-        if action == "save":
-            http.api_json("PUT" if editing else "POST", _MODEL_ENDPOINT, json=doc)
-            return http.redirect(_MODELS_VIEW)
+        response = _persist_document(doc, editing, action, base_version, proposal_id)
+        if response is not None:
+            return response
     except http.APIError as error:
         return _editor(
             doc,

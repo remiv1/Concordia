@@ -70,7 +70,7 @@ def test_editeur_conserve_la_proposition_jusqua_la_validation() -> None:
     document["model"]["version"] = "1.0.1"
     updates: list[dict[str, Any]] = []
 
-    def api(method: str, endpoint: str, service: str = "core", **kwargs: Any) -> Any:
+    def api(method: str, endpoint: str, service: str = "core", **kwargs: Any) -> Any: # pylint: disable=W0613
         if endpoint == f"/ai/proposals/{proposal_id}":
             return {
                 "status": "pending", "base_current": True, "document": document,

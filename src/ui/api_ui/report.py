@@ -11,7 +11,8 @@ import re
 from typing import Any, Protocol, cast
 from xml.sax.saxutils import escape
 from reportlab.graphics import renderSVG
-from reportlab.graphics.charts.piecharts import Pie
+from reportlab.graphics.charts.piecharts import Pie, WedgeProperties
+from reportlab.graphics.widgetbase import TypedPropertyCollection
 from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.styles import StyleSheet1, getSampleStyleSheet
@@ -91,8 +92,14 @@ REASON_LABELS = {
 LOGO_PATH = Path(__file__).parent / "static" / "logo.png"
 
 
-class _SVGExporter(Protocol):
-    def drawToString(self, drawing: Drawing) -> str: ...  # pylint: disable=invalid-name
+class _SVGExporter(Protocol): #pylint: disable=R0903
+    def drawToString(self, drawing: Drawing) -> str: ...  # pylint: disable=invalid-name,C0116
+
+
+class _SliceProperties(Protocol):
+    def setProperties(self, properties: dict[str, Any]) -> None: ...  # pylint: disable=invalid-name,C0116
+
+    def setVector(self, **properties: list[colors.Color]) -> None: ...  # pylint: disable=invalid-name,C0116 #NOSONAR
 
 
 def _score(value: Any) -> str:
@@ -307,13 +314,14 @@ def _overview_chart(decisions: list[Decision]) -> Drawing:
     drawing = Drawing(500, 180)
     palette = ["#06696c", "#b84242", "#c08a23", "#87949f"]
     if total:
-        pie = Pie()
+        slices = TypedPropertyCollection(WedgeProperties)
+        properties = cast(_SliceProperties, slices)
+        properties.setProperties({"strokeColor": colors.white})
+        properties.setVector(fillColor=[colors.HexColor(color) for color in palette])
+        pie = Pie(slices=slices)
         pie.x, pie.y, pie.width, pie.height = 10, 5, 170, 170
         pie.data = [count for _, count in rows]
         pie.labels = []
-        pie.slices.strokeColor = colors.white
-        for index, color in enumerate(palette):
-            pie.slices[index].fillColor = colors.HexColor(color)
         drawing.add(pie)
     else:
         drawing.add(String(10, 90, "Aucune proposition publiée", fontSize=11))
@@ -396,7 +404,9 @@ def markdown(report: Report) -> bytes:
         f'src="data:image/svg+xml;base64,{b64encode(chart).decode("ascii")}">', "",
         "| Propositions publiées | Nombre |", MARKDOWN_COUNT_SEPARATOR,
     ])
-    lines.extend(f"| {label} | {count} |" for label, count in _overview_distribution(report.decisions))
+    lines.extend(
+        f"| {label} | {count} |" for label, count in _overview_distribution(report.decisions)
+    )
     lines.extend([
         "", "Le camembert porte sur les propositions publiées, et non sur les opérations. "
         "Il tient compte des dernières décisions humaines.", "",
