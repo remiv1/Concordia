@@ -17,7 +17,7 @@ Les erreurs métier associées sont :class:`ModelAlreadyExistsError`,
 from __future__ import annotations
 
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, select, update
@@ -30,6 +30,7 @@ from models.contracts.model import (
     validate_status_transition,
 )
 from models.database.model import Model, ModelVersion, version_key
+from models.database.ai_proposal import AIModelProposal
 
 
 class ModelAlreadyExistsError(ValueError):
@@ -192,52 +193,36 @@ class ModelRepository:
         return model_id
 
     def update(
-        self, document: ModelDocument, dry_run: bool = False, base_version: str | None = None,
+        self,
+        document: ModelDocument,
+        dry_run: bool = False,
+        base_version: str | None = None,
+        proposal_id: UUID | None = None,
     ) -> str:
         """Met à jour la dernière version ou crée sa successeure.
 
-        :param document: Document décrivant la version souhaitée
-        :type document: ModelDocument
-        :param dry_run: Annule les modifications après vérification
-        :type dry_run: bool
-        :param base_version: Dernière version attendue pour créer une successeure
-        :type base_version: str | None
-        :returns: Identifiant du modèle
-        :rtype: str
-        :raises ModelNotFoundError: Si le modèle n'existe pas
-        :raises ModelUpdateError: Si la transition est interdite
+        Args:
+            document: Document décrivant la version souhaitée.
+            dry_run: Annule les modifications après vérification.
+            base_version: Dernière version attendue pour créer une successeure.
+            proposal_id: Proposition à appliquer avec la nouvelle version.
+
+        Returns:
+            Identifiant du modèle.
+
+        Raises:
+            ModelNotFoundError: Si le modèle n'existe pas.
+            ModelUpdateError: Si la transition est interdite.
         """
-        info = document.model
-        if info.id is None:
+        model_id = document.model.id
+        if model_id is None:
             raise ModelUpdateError("L'identifiant du modèle est obligatoire.")
         try:
-            # Le verrou d'écriture SQLite protège la lecture et la transition concurrente.
-            locked = cast(CursorResult[Any], self.session.execute(
-                update(Model).where(Model.id == info.id).values(id=Model.id)
-            ))
-            if locked.rowcount == 0:
-                raise ModelNotFoundError("Modèle introuvable.")
-            versions = list(self.session.scalars(
-                select(ModelVersion).where(ModelVersion.model_id == info.id)
-            ))
-            if not versions:
-                raise ModelUpdateError("Le modèle ne possède aucune version.")
-            current = max(versions, key=lambda item: version_key(item.version))
-            if base_version is not None:
-                if current.version != base_version:
-                    raise ModelUpdateError(
-                        "La version de départ n'est plus la dernière. Ouvrez à nouveau le modèle."
-                    )
-                if info.version == base_version:
-                    raise ModelUpdateError("Choisissez une nouvelle version.")
-            if _is_new_version(current, document):
-                current.archived = True
-                self.session.add(ModelVersion(
-                    model_id=info.id, version=info.version, **_version_values(document)
-                ))
-            else:
-                for key, value in _version_values(document).items():
-                    setattr(current, key, value)
+            current = self._current_version_for_update(model_id)
+            proposal = self._validate_update(current, document, base_version, proposal_id)
+            self._apply_update(current, document, model_id)
+            if proposal is not None:
+                proposal.status = "applied"
             self.session.flush()
             if dry_run:
                 self.session.rollback()
@@ -246,4 +231,57 @@ class ModelRepository:
         except (SQLAlchemyError, ModelNotFoundError, ModelUpdateError):
             self.session.rollback()
             raise
-        return info.id
+        return model_id
+
+    def _current_version_for_update(self, model_id: str) -> ModelVersion:
+        # Le verrou d'écriture SQLite protège la lecture et la transition concurrente.
+        locked = cast(CursorResult[Any], self.session.execute(
+            update(Model).where(Model.id == model_id).values(id=Model.id)
+        ))
+        if locked.rowcount == 0:
+            raise ModelNotFoundError("Modèle introuvable.")
+        versions = list(self.session.scalars(
+            select(ModelVersion).where(ModelVersion.model_id == model_id)
+        ))
+        if not versions:
+            raise ModelUpdateError("Le modèle ne possède aucune version.")
+        return max(versions, key=lambda item: version_key(item.version))
+
+    def _validate_update(
+        self,
+        current: ModelVersion,
+        document: ModelDocument,
+        base_version: str | None,
+        proposal_id: UUID | None,
+    ) -> AIModelProposal | None:
+        proposal = None
+        if proposal_id is not None:
+            proposal = self.session.get(AIModelProposal, proposal_id)
+            if (
+                proposal is None or proposal.model_id != document.model.id
+                or proposal.status != "pending" or base_version != proposal.base_version
+                or current.to_document() != proposal.base_document
+            ):
+                raise ModelUpdateError(
+                    "La proposition ou son modèle de départ a changé. Actualisez la page."
+                )
+        if base_version is not None:
+            if current.version != base_version:
+                raise ModelUpdateError(
+                    "La version de départ n'est plus la dernière. Ouvrez à nouveau le modèle."
+                )
+            if document.model.version == base_version:
+                raise ModelUpdateError("Choisissez une nouvelle version.")
+        return proposal
+
+    def _apply_update(
+        self, current: ModelVersion, document: ModelDocument, model_id: str,
+    ) -> None:
+        if _is_new_version(current, document):
+            current.archived = True
+            self.session.add(ModelVersion(
+                model_id=model_id, version=document.model.version, **_version_values(document)
+            ))
+        else:
+            for key, value in _version_values(document).items():
+                setattr(current, key, value)

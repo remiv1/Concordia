@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -62,13 +63,14 @@ def update_model(
     session: SessionDep,
     dry_run: bool = False,
     base_version: str | None = None,
+    proposal_id: UUID | None = None,
 ) -> dict[str, str | bool]:
     """Met à jour un modèle ou simule sa mise à jour."""
     if document.model.id is None:
         raise HTTPException(status_code=422, detail="L'identifiant du modèle est obligatoire.")
     try:
         model_id = ModelRepository(session).update(
-            document, dry_run=dry_run, base_version=base_version,
+            document, dry_run=dry_run, base_version=base_version, proposal_id=proposal_id,
         )
     except ModelNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error

@@ -22,19 +22,30 @@ const decode = (buffer) => {
   }
 };
 
-const occurrences = (text, character) => text.split(character).length - 1;
-
 const detectDelimiter = (text) => {
-  const firstLine = text.split(/\r?\n/, 1)[0];
-  return [";", "\t", "|"].reduce(
-    (best, item) => (occurrences(firstLine, item) > occurrences(firstLine, best) ? item : best), ",",
-  );
+  const counts = { ",": 0, ";": 0, "\t": 0, "|": 0 };
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '"') {
+      if (quoted && text[index + 1] === '"') index += 1;
+      else quoted = !quoted;
+    } else if (!quoted && (character === "\n" || character === "\r")) {
+      break;
+    } else if (!quoted && Object.hasOwn(counts, character)) {
+      counts[character] += 1;
+    }
+  }
+  return [";", "\t", "|"].reduce((best, item) => (
+    counts[item] > counts[best] ? item : best
+  ), ",");
 };
 
 // Lecteur CSV à états : gère les guillemets doublés et les retours à la ligne cités.
 class CsvReader {
-  constructor(delimiter) {
+  constructor(delimiter, limit = MAX_ROWS) {
     this.delimiter = delimiter;
+    this.limit = limit;
     this.rows = [];
     this.row = [];
     this.cell = "";
@@ -78,7 +89,7 @@ class CsvReader {
   }
 
   read(text) {
-    for (let index = 0; index < text.length && this.rows.length <= MAX_ROWS; index += 1) {
+    for (let index = 0; index < text.length && this.rows.length <= this.limit; index += 1) {
       const read = this.quoted ? this.readQuoted : this.readPlain;
       index += read.call(this, text[index], text[index + 1]);
     }
@@ -87,22 +98,28 @@ class CsvReader {
   }
 }
 
-const parseCsv = (source, truncated) => {
+const parseCsv = (source, truncated, limit = MAX_ROWS) => {
   const text = source.replace(/^\uFEFF/, "");
-  const rows = new CsvReader(detectDelimiter(text)).read(text);
+  const reader = new CsvReader(detectDelimiter(text), limit);
+  const rows = reader.read(text);
+  if (limit === Infinity && reader.quoted) throw new Error("Le fichier CSV est incomplet.");
   if (truncated && rows.length > 1) rows.pop();
   const [header = [], ...body] = rows;
-  return { columns: header.map((name) => name.trim()), rows: body.slice(0, MAX_ROWS) };
+  return { columns: header.map((name) => name.trim()), rows: body.slice(0, limit) };
 };
 
-const parseJson = (text) => {
+const parseJson = (text, limit = MAX_ROWS) => {
   let data = JSON.parse(text.replace(/^\uFEFF/, ""));
   if (!Array.isArray(data) && data && typeof data === "object") {
     data = Object.values(data).find(Array.isArray) || [data];
   }
-  const records = (Array.isArray(data) ? data : []).filter(
+  if (!Array.isArray(data)) throw new Error("Le fichier JSON doit contenir des objets.");
+  const records = data.filter(
     (item) => item && typeof item === "object" && !Array.isArray(item),
-  ).slice(0, MAX_ROWS);
+  ).slice(0, limit);
+  if (limit === Infinity && records.length !== data.length) {
+    throw new Error("Le fichier JSON doit contenir uniquement des objets.");
+  }
   const columns = [...new Set(records.flatMap(Object.keys))];
   const rows = records.map((record) => columns.map((name) => {
     const value = record[name];
@@ -149,6 +166,28 @@ const analyse = async (file) => {
   const parsed = json ? parseJson(text) : parseCsv(text, truncated);
   if (!parsed.columns.filter(Boolean).length) throw new Error("Aucune colonne n’a été trouvée dans ce fichier.");
   return describe(file, parsed, truncated);
+};
+
+const sampleFile = async (file) => {
+  const json = /\.json$/i.test(file.name) || file.type === "application/json";
+  if (json && file.size > JSON_MAX_BYTES) {
+    throw new Error("Fichier JSON trop volumineux : utilisez un fichier de moins de 20 Mo.");
+  }
+  const text = decode(await file.arrayBuffer());
+  const parsed = json ? parseJson(text, Infinity) : parseCsv(text, false, Infinity);
+  const { columns, rows } = parsed;
+  if (!columns.length || columns.some((name) => !name) || new Set(columns).size !== columns.length) {
+    throw new Error("Les noms de colonnes doivent être non vides et uniques.");
+  }
+  if (!rows.length || rows.some((row) => row.length !== columns.length)) {
+    throw new Error("Le fichier doit contenir des lignes de même largeur que son en-tête.");
+  }
+  const count = Math.min(rows.length, Math.max(15, Math.ceil(rows.length / 10)));
+  const selected = Array.from({ length: count }, (_, index) => {
+    const position = count === 1 ? 0 : Math.floor(index * (rows.length - 1) / (count - 1));
+    return Object.fromEntries(columns.map((name, column) => [name, rows[position][column]]));
+  });
+  return { total: rows.length, rows: selected };
 };
 
 const showFile = (side) => {
@@ -240,4 +279,4 @@ const clearStoredFile = (side) => {
   showFile(side);
 };
 
-export { showFile, loadFile, showColumns, clearStoredFile };
+export { showFile, loadFile, showColumns, clearStoredFile, sampleFile };

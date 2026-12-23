@@ -1,3 +1,16 @@
+ai:
+  enabled: false
+# provider: openai_compatible
+# base_url: https://example.invalid/v1/
+# model: nom-du-modele
+# timeout_seconds: 30
+# max_output_tokens: 2048
+# secret:
+# environment:
+#   file: /etc/concordia/openai-secret
+# ou
+#   environment: CONCORDIA_AI_API_KEY
+
 personalized:
   enabled: false
   module: personalized

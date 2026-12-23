@@ -98,6 +98,37 @@ flowchart TB
 
 Ce port permet à Concordia de communiquer avec des services d'intelligence artificielle. Il peut recevoir des requêtes de l'API et transmettre les résultats de l'IA vers l'API.
 
+Le socle interne propose un connecteur compatible avec l'API Chat Completions d'OpenAI et un connecteur Anthropic natif. Les parcours de création et d'évolution appellent l'API IA à la demande ; aucun appel n'est effectué automatiquement et l'IA est désactivée par défaut.
+
+Monter le fichier YAML en lecture seule sous `/etc/concordia/config.yml`. La section `ai` peut être absente. Exemple pour un service compatible OpenAI :
+
+```yaml
+ai:
+  enabled: true
+  provider: openai_compatible
+  base_url: https://example.invalid/v1/
+  model: nom-du-modele
+  timeout_seconds: 30
+  max_output_tokens: 2048
+  secret:
+    environment: CONCORDIA_AI_API_KEY
+```
+
+Le secret peut aussi être lu depuis un fichier monté avec `secret: {file: /run/secrets/concordia-ai}`. Utiliser une seule source ; le YAML ne doit pas contenir le secret lui-même. Pour Ollama local sans authentification, omettre `secret` et configurer son URL accessible depuis le conteneur. Pour Anthropic, utiliser `provider: anthropic` et un secret ; `base_url` est facultative. Protéger les connexions aux services distants par HTTPS.
+
+Les parcours retournent une proposition ou un avertissement : IA désactivée, configuration invalide, secret absent, délai dépassé, service indisponible, authentification refusée, limite atteinte, erreur du fournisseur ou réponse invalide. Le modèle proposé est validé avant présentation ; il n'est jamais enregistré automatiquement. Les fournisseurs compatibles peuvent prendre en charge des sous-ensembles différents de l'API : leur compatibilité effective dépend du modèle et du service.
+
+Les deux parcours de proposition utilisent les Structured Outputs du connecteur compatible OpenAI : `response_format` de type `json_schema`, avec `strict: true`. Le schéma impose les clés `document` et `explanation` ainsi que la structure du modèle. Les dictionnaires à clés libres (`parameters` des règles et opérations, agrégations `grouping.left` et `grouping.right`, et `test_report`) sont transportés en chaînes JSON puis décodés avant les validations métier locales ; le modèle présenté et enregistré conserve son format habituel. Le schéma strict impose aussi les champs optionnels, avec `null` ou leur valeur par défaut. Anthropic conserve son connecteur textuel et reçoit les mêmes instructions de format dans le prompt, sans garantie de schéma côté fournisseur. Un fournisseur compatible OpenAI qui refuse les Structured Outputs produit une erreur explicite, sans nouvelle tentative en mode libre. Les appels génériques sans schéma restent inchangés.
+
+Un test d'intégration facultatif permet de vérifier le fournisseur configuré avec une instruction synthétique. Il est exclu des tests par défaut et peut entraîner des frais auprès du fournisseur. Définir les secrets requis séparément, puis indiquer le chemin du YAML accessible depuis le processus de test :
+
+```bash
+CONCORDIA_AI_TEST_CONFIG=/chemin/vers/config.yml \
+  .venv/bin/python -m pytest -m "integration and ai_live" tests/core/test_ai_service.py
+```
+
+Sans `CONCORDIA_AI_TEST_CONFIG`, le test est ignoré ; une configuration invalide, un service en échec ou une réponse vide font échouer le test.
+
 ```mermaid
 ---
 config:

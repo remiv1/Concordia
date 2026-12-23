@@ -198,11 +198,14 @@ class RunRepository:
             candidate = results.decisions[request.candidate_index]
             if candidate.status != "ambiguous":
                 raise RunStateError("Seules les propositions ambiguës peuvent être examinées.")
-            if request.action == "confirm":
+            if request.action in ("confirm", "confirm_exclusive"):
                 self._validate_confirmation(results, request.candidate_index)
+            if request.action == "confirm_exclusive":
+                self._reject_alternatives(run_id, results, request.candidate_index)
             event = RunReview(
                 run_id=run_id, candidate_index=request.candidate_index,
-                action=request.action, reason=request.reason,
+                action="reject" if request.action == "reject" else "confirm",
+                reason=request.reason,
             )
             self.session.add(event)
             self.session.flush()
@@ -212,6 +215,20 @@ class RunRepository:
             self.session.rollback()
             raise
         return response
+
+    def _reject_alternatives(self, run_id: UUID, results: RunResults, index: int) -> None:
+        candidate = results.decisions[index]
+        left, right = set(candidate.left), set(candidate.right)
+        for other_index, other in enumerate(results.decisions):
+            if other_index == index or other.status != "ambiguous":
+                continue
+            if other.review is not None and other.review.action == "reject":
+                continue
+            if left.intersection(other.left) or right.intersection(other.right):
+                self.session.add(RunReview(
+                    run_id=run_id, candidate_index=other_index, action="reject",
+                    reason=f"Incompatible avec la proposition {index + 1} confirmée.",
+                ))
 
     @staticmethod
     def _validate_confirmation(results: RunResults, index: int) -> None:

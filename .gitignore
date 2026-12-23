@@ -44,3 +44,5 @@ venv.bak/
 generated/**/*.csv
 !generated/reconciliation/.gitkeep
 !generated/model.yml
+**/*-perso*
+**/*-secret*

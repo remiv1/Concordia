@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import re
 from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
@@ -86,7 +85,7 @@ def test_indicateurs_et_resultats_vides(
 def test_rapport_conserve_la_decision_automatique_et_la_resolution_humaine(
     report_data: tuple[dict[str, Any], dict[str, Any], dict[str, Any]], # pylint: disable=W0621
 ) -> None:
-    """Les rapports gardent la proposition et présentent la justification humaine."""
+    """Les rapports agrègent les arbitrages sans afficher de détail opérationnel."""
     run, results, settings = deepcopy(report_data)
     original = results["decisions"][0]
     original.update(status="ambiguous", score="40", review={
@@ -99,12 +98,14 @@ def test_rapport_conserve_la_decision_automatique_et_la_resolution_humaine(
     result = build_report(run, results, settings)
     assert result is not None
     text = markdown(result).decode()
-    assert "Ambiguïté · 40.00 points" in text
-    assert "Décision humaine : Confirmée" in text
-    assert "Justification : Référence vérifiée" in text
+    assert "| Confirmée | Référence vérifiée | 1 |" in text
+    assert "| À examiner | Motif automatique indisponible. | 1 |" in text
+    assert "40.00 points" not in text
+    assert "Gauche :" not in text
     data = report_pdf(result)
-    assert b"D\\351cision humaine : Confirm\\351e" in data
-    assert b"Justification : R\\351f\\351rence v\\351rifi\\351e" in data
+    assert b"R\\351f\\351rence v\\351rifi\\351e" in data
+    assert b"40.00 points" not in data
+    assert b"Gauche :" not in data
 
 
 def test_tranches_et_tri_utilisent_les_scores_et_seuils_exacts(
@@ -174,10 +175,9 @@ def _verifie_rapport_markdown(text: str) -> None:
     assert "Répartition des scores" in text
     assert "| Score >= seuil de validation | 0 |" in text
     assert "| Score < seuil d'ambiguïté | 2 |" in text
-    assert text.index("Sous le seuil · 10.00 points") < text.index("Concordance · 9.88 points")
-    assert "| montant AND date | 10.00 / 20.00 points |" in text
-    assert "| montant | 9.88 / 100.00 points |" in text
-    assert "| libelle | Non évaluée |" in text
+    assert "data:image/svg+xml;base64," in text
+    assert "points" not in text
+    assert "Gauche :" not in text
 
 
 def test_affichage_et_telechargements(
@@ -216,19 +216,18 @@ def test_affichage_et_telechargements(
         assert pdf.data.startswith(b"%PDF-")
         assert b"montant : 2" in pdf.data
         assert b"Sous le seuil : 1" in pdf.data
-        assert b"montant AND date : 10.00 / 20.00 points" in pdf.data
-        assert b"montant : 9.88 / 100.00 points" in pdf.data
-        assert pdf.data.index(b"10.00 points") < pdf.data.index(b"9.88 points")
+        assert b"points" not in pdf.data
+        assert b"Gauche :" not in pdf.data
         assert client.get(f"/runs/{run['id']}/report?format=csv").status_code == 422
         results["decisions"][0]["thresholds"] = None
         results["decisions"][0]["score_details"] = None
         legacy = client.get(f"/runs/{run['id']}").get_data(as_text=True)
         assert "Seuils indisponibles" in legacy
         assert "Détails des scores indisponibles." in legacy
-        assert "Détails des scores indisponibles." in client.get(
+        assert "Seuils indisponibles" in client.get(
             f"/runs/{run['id']}/report"
         ).get_data(as_text=True)
-        assert b"D\\351tails des scores indisponibles." in client.get(
+        assert b"Seuils indisponibles" in client.get(
             f"/runs/{run['id']}/report?format=pdf"
         ).data
         results["decisions"] = []
@@ -247,20 +246,23 @@ def test_affichage_et_telechargements(
         assert client.get(f"/runs/{run['id']}/report").status_code == 409
 
 
-def test_rapport_pdf_pagine_toutes_les_decisions(
+def test_rapport_agrege_toutes_les_decisions_sans_liste_operationnelle(
     report_data: tuple[dict[str, Any], dict[str, Any], dict[str, Any]], # pylint: disable=W0621
 ) -> None:
-    """Un rapport volumineux conserve les premières et dernières décisions."""
+    """Cent arbitrages identiques produisent un seul groupe avec leur effectif complet."""
     run, results, settings = deepcopy(report_data)
     sample = results["decisions"][0]
     results["decisions"] = [
-        {**sample, "left": [index + 1], "score": str(-index)}
+        {**sample, "left": [index + 1], "score": str(-index), "status": "ambiguous",
+         "review": {"action": "reject", "reason": "Référence incohérente"}}
         for index in range(100)
     ]
     results["below_threshold"] = []
     result = build_report(run, results, settings)
     assert result is not None
     content = report_pdf(result)
-    assert len(re.findall(rb"/Type\s*/Page\b", content)) > 1
-    assert b"0.00 points" in content
-    assert b"-99.00 points" in content
+    text = markdown(result).decode()
+    assert text.count("| Rejetée | Référence incohérente | 100 |") == 1
+    assert "Gauche :" not in text
+    assert b"0.00 points" not in content
+    assert b"-99.00 points" not in content

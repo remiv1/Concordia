@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="back" href="{{ url_for('models.models') }}">← Modèles</a>
+<div class="hero"><div><p class="eyebrow">Évolutions assistées</p>
+  <h1>{{ model.model.name }}</h1><p>Version courante {{ model.model.version }}</p></div></div>
+{% if warning %}<div class="alert" role="alert">{{ warning }}</div>{% endif %}
+<section class="panel padded">
+  <p>L'analyse transmet au fournisseur IA configuré les décisions humaines, leurs justifications
+    et les valeurs des opérations concernées pour tous les runs de cette version.</p>
+  <form method="post" action="{{ url_for('models.generate_proposal') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="model_id" value="{{ model.model.id }}">
+    <button class="primary" type="submit">Analyser les décisions avec l'IA</button>
+  </form>
+</section>
+<div class="cards">
+{% for proposal in proposals %}
+  <article class="panel padded">
+    <p class="eyebrow">Version de départ {{ proposal.base_version }} · {{ proposal.created_at }}</p>
+    <p>{{ proposal.explanation }}</p>
+    <p>État : {{ {'pending': 'À examiner', 'rejected': 'Rejetée', 'applied': 'Appliquée'}[proposal.status] }}</p>
+    <p>{{ proposal.evidence|length }} run(s) analysé(s).</p>
+    <details><summary>Voir le modèle proposé</summary>
+      <pre>{{ proposal.document|tojson(indent=2) }}</pre></details>
+    {% if proposal.status == 'pending' %}
+      <p><a href="{{ url_for('models.edit_proposal', proposal_id=proposal.id) }}">Examiner et créer une version →</a></p>
+      <form method="post" action="{{ url_for('models.reject_proposal', proposal_id=proposal.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="secondary" type="submit">Rejeter la proposition</button>
+      </form>
+    {% endif %}
+  </article>
+{% else %}<div class="panel empty">Aucune proposition enregistrée.</div>{% endfor %}
+</div>
+{% endblock %}

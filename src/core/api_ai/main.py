@@ -12,6 +12,8 @@ from fastapi import FastAPI
 
 from conf.app import create_app
 
+from .workflows import router
+
 
 def get_app() -> FastAPI:
     """Construit l'application FastAPI de l'API IA.
@@ -19,7 +21,7 @@ def get_app() -> FastAPI:
     :returns: L'application FastAPI construite
     :rtype: FastAPI
     """
-    return create_app("Concordia AI", "ai")
+    return create_app("Concordia AI", "ai", routers=(router,))
 
 
 if __name__ == "__main__":

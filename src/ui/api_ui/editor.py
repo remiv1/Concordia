@@ -44,8 +44,8 @@ STEPS = (
     Step(
         "files",
         "Fichiers",
-        "Chargez un fichier d'exemple de chaque côté. Il est lu par votre "
-        "navigateur et n'est jamais envoyé au serveur.",
+        "Chargez un fichier d'exemple de chaque côté. Le navigateur analyse "
+        "les fichiers ; seuls les échantillons demandés pour l'IA sont transmis.",
         ("sources",)),
     Step(
         "columns",

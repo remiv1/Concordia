@@ -1,10 +1,19 @@
 // Point d’entrée et coordination des interactions de l’interface.
-import { showFile, loadFile, showColumns, clearStoredFile } from "./file-preview.js";
+import { showFile, loadFile, showColumns, clearStoredFile, sampleFile } from "./file-preview.js";
 import { showRunFile, refreshRunFiles, clearRunFile, dropRunFile } from "./run-files.js";
 import { tabSelection, positionTabMoves, selectTab } from "./tabs.js";
 import { updateTransformationSummary } from "./editor.js";
 
+const refreshAI = () => {
+  document.querySelectorAll("[data-ai-creation]").forEach((panel) => {
+    panel.hidden = !["left", "right"].every(
+      (side) => panel.closest("form").querySelector(`[data-file-side="${side}"]`)?.files.length,
+    );
+  });
+};
+
 const refresh = (root) => {
+  refreshAI();
   root.querySelectorAll("[data-file-status]").forEach((item) => showFile(item.dataset.fileStatus));
   refreshRunFiles(root);
   root.querySelectorAll("[data-column-rows]").forEach((item) => showColumns(item.dataset.columnRows));
@@ -37,6 +46,7 @@ document.addEventListener("change", (event) => {
     }
   }
   if (field.matches("[data-file-side]")) {
+    refreshAI();
     void loadFile(field.dataset.fileSide, field.files[0]);
   } else if (window.htmx && field.matches("[data-refresh]")) {
     field.form.requestSubmit(field.form.querySelector("[data-refresh-button]"));
@@ -53,11 +63,19 @@ window.addEventListener("resize", () => {
 });
 
 document.addEventListener("click", (event) => {
+  const ai = event.target.closest("[data-ai-create]");
+  if (ai) {
+    event.preventDefault();
+    void prepareAI(ai);
+  }
   const tab = event.target.closest("[data-tab-select]");
   if (tab) selectTab(tab.closest("[data-tabs]"), Number(tab.dataset.tabSelect));
   const clear = event.target.closest("[data-file-clear]");
   if (clear) {
+    const input = document.querySelector(`[data-file-side="${clear.dataset.fileClear}"]`);
+    if (input) input.value = "";
     clearStoredFile(clear.dataset.fileClear);
+    refreshAI();
   }
   const clearRun = event.target.closest("[data-run-file-clear]");
   if (clearRun) clearRunFile(clearRun);
@@ -68,6 +86,40 @@ document.addEventListener("click", (event) => {
     });
   }
 });
+
+const prepareAI = async (button) => {
+  const form = button.form;
+  const output = form.querySelector("[data-ai-status]");
+  button.disabled = true;
+  output.textContent = "Préparation des échantillons…";
+  try {
+    const left = form.querySelector('[data-file-side="left"]').files[0];
+    const right = form.querySelector('[data-file-side="right"]').files[0];
+    if (!left || !right) throw new Error("Sélectionnez les deux fichiers avant de continuer.");
+    const samples = { left: await sampleFile(left), right: await sampleFile(right) };
+    const data = new FormData(form);
+    data.set("editor_action", "ai_create");
+    data.set("ai_samples", JSON.stringify(samples));
+    output.textContent = "Demande de proposition IA…";
+    const response = await fetch(form.action, {
+      method: "POST", body: data, credentials: "same-origin", headers: { "HX-Request": "true" },
+    });
+    if (response.status === 413) {
+      throw new Error("Les échantillons dépassent la limite de l'atelier ; aucune proposition n'a été créée.");
+    }
+    const html = await response.text();
+    if (!form.isConnected) return;
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const main = parsed.querySelector("#main");
+    if (!main) throw new Error("La réponse du service est illisible.");
+    document.querySelector("#main").replaceWith(main);
+    window.htmx?.process(main);
+    refresh(main);
+  } catch (error) {
+    output.textContent = error instanceof Error ? error.message : "Analyse des fichiers impossible.";
+    button.disabled = false;
+  }
+};
 
 document.addEventListener("keydown", (event) => {
   const tab = event.target.closest("[data-tab-select]");
@@ -106,6 +158,10 @@ document.addEventListener("drop", (event) => {
   event.preventDefault();
   zone.classList.remove("dragging");
   if (dropRunFile(zone, event.dataTransfer.files)) return;
+  if (!event.dataTransfer.files.length) return;
+  const input = document.querySelector(`[data-file-side="${zone.dataset.dropzone}"]`);
+  if (input) input.files = event.dataTransfer.files;
+  refreshAI();
   void loadFile(zone.dataset.dropzone, event.dataTransfer.files[0]);
 });
 

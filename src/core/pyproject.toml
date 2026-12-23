@@ -5,6 +5,9 @@ dependencies = [
     "fastapi>=0.165.0,<1",
     "rapidfuzz>=4.0.1,<5",
     "uvicorn>=0.55.0,<1",
+    "anthropic>=0.125.0,<1",
+    "openai>=2.54.0,<3",
+    "pyyaml>=6.0.4,<7",
 ]
 
 [dependency-groups]

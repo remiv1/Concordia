@@ -17,6 +17,8 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AliasChoices,
+    AliasPath,
     BaseModel,
     ConfigDict,
     Field,
@@ -97,7 +99,7 @@ class ReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     candidate_index: StrictInt = Field(ge=0)
-    action: ReviewAction
+    action: ReviewAction | Literal["confirm_exclusive"]
     reason: str | None = Field(default=None, max_length=2000)
     expected_revision: StrictInt = Field(ge=0)
 
@@ -142,6 +144,9 @@ class RunDetails(_RunReferences):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    model_name: str = Field(
+        validation_alias=AliasChoices("model_name", AliasPath("model_snapshot", "model", "name")),
+    )
     model_version: str
     status: RunStatus
     created_at: datetime

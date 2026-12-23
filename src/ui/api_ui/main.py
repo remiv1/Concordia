@@ -49,6 +49,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         CORE_URL=getenv("CONCORDIA_CORE_URL", "http://127.0.0.1:39000"),
         INPUT_URL=getenv("CONCORDIA_INPUT_URL", "http://127.0.0.1:39270"),
         OUTPUT_URL=getenv("CONCORDIA_OUTPUT_URL", "http://127.0.0.1:39271"),
+        AI_URL=getenv("CONCORDIA_AI_URL", "http://127.0.0.1:39272"),
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=getenv("CONCORDIA_UI_HTTPS") == "true",
         MAX_CONTENT_LENGTH=64 * 1024 * 1024, MAX_FORM_MEMORY_SIZE=2 * 1024 * 1024,

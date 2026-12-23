@@ -3,7 +3,7 @@
 {% set labels = {'pending':'En attente','running':'En cours','completed':'Terminé','failed':'Échec'} %}
 <a class="back" href="{{ url_for('runs.runs') }}">← Exécutions</a>
 <div class="hero"><div><p class="eyebrow">Rapprochement · Version {{ run.model_version }}</p>
-<h1>{{ run.model_id }}</h1><p class="mono">{{ run.id }}</p></div>
+<h1>{{ run.model_name or run.model_id }}</h1><p class="mono">{{ run.id }}</p></div>
 <span class="badge {{ run.status }}">{{ 'Annulé' if run.error and run.error.code == 'cancelled' else labels[run.status] }}</span></div>
 {% if run.status in ('pending','running') %}
   <div hx-get="{{ url_for('runs.run', run_id=run.id) }}" hx-trigger="every 3s" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-sync="#main:drop"></div>
@@ -95,6 +95,9 @@
             <textarea id="reason-{{ decision.candidate_index }}" name="reason" maxlength="2000" rows="2">{{ decision.review.reason or '' if decision.review else '' }}</textarea></div>
           <div class="actions">
             <button class="secondary" type="submit" name="action" value="confirm">Confirmer ce rapprochement</button>
+            {% if decision.has_alternative %}<button class="secondary" type="submit" name="action" value="confirm_exclusive"
+                    title="Rejette aussi les autres propositions ambiguës partageant une ligne gauche ou droite.">Confirmer et rejeter les alternatives</button>
+            {% endif %}
             <button class="secondary" type="submit" name="action" value="reject">Rejeter cette proposition</button>
           </div>
         </form>

@@ -17,3 +17,14 @@
   </div>
   {% endfor %}
 </div>
+{% if not read_only and not editing %}
+<div class="panel padded" data-ai-creation hidden>
+  <p>La création assistée transmet au fournisseur IA configuré un échantillon de chaque fichier :
+    10 % des lignes, au moins 15, réparties sur l'ensemble du fichier.</p>
+  <button class="secondary" type="submit" name="editor_action" value="ai_create" data-ai-create>
+    Proposer un modèle avec l'IA
+  </button>
+  <output data-ai-status aria-live="polite"></output>
+  <noscript>La création assistée nécessite JavaScript.</noscript>
+</div>
+{% endif %}

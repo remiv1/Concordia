@@ -1,8 +1,10 @@
 """Routes Flask des modèles et de l'éditeur visuel."""
 from datetime import date
+import json
 from secrets import token_urlsafe
 from typing import Any
 from urllib.parse import quote
+from uuid import UUID
 
 from flask import Blueprint, Response, current_app, request, session
 from itsdangerous import BadData, URLSafeSerializer
@@ -49,6 +51,7 @@ def _editor( # pylint: disable=R0913
     previous: int | None = None,
     base_version: str | None = None,
     source_version: str | None = None,
+    proposal_id: str | None = None,
     **context: Any,
 ) -> str:
     direction = ""
@@ -63,7 +66,7 @@ def _editor( # pylint: disable=R0913
         tree=editor.tree(editor.schema_for(doc, operations, edit, step), doc),
         draft=_serializer().dumps({
             "document": doc, "editing": edit, "step": step, "base_version": base_version,
-            "source_version": source_version,
+            "source_version": source_version, "proposal_id": proposal_id,
         }), **context,
     )
 
@@ -137,6 +140,53 @@ def new_version() -> str:
                    base_version=base_version, source_version=source_version)
 
 
+def _proposals_page(model_id: str, warning: str | None = None) -> str:
+    model = http.api_json("GET", f"/model/{quote(model_id, safe='')}")["document"]
+    proposals = http.api_json("GET", "/ai/proposals", "ai", params={"model_id": model_id})
+    return http.page("ai_proposals.html", model=model, proposals=proposals, warning=warning)
+
+
+@blueprint.get("/models/proposals")
+def proposals() -> str:
+    """Affiche les propositions d'évolution d'un modèle."""
+    model_id = request.args.get("id")
+    if not model_id:
+        raise http.APIError(400, ["Choisissez un modèle."])
+    return _proposals_page(model_id)
+
+
+@blueprint.post("/models/proposals")
+def generate_proposal() -> str | Response:
+    """Demande une analyse des décisions humaines de la version courante."""
+    model_id = request.form.get("model_id", "")
+    if not model_id:
+        raise http.APIError(400, ["Choisissez un modèle."])
+    result = http.api_json("POST", "/ai/proposals", "ai", params={"model_id": model_id})
+    if result["warning"] is not None:
+        return _proposals_page(model_id, warning=result["warning"]["message"])
+    return http.redirect(".proposals", id=model_id)
+
+
+@blueprint.get("/models/proposals/<uuid:proposal_id>/edit")
+def edit_proposal(proposal_id: UUID) -> str:
+    """Ouvre une proposition en vue de créer une nouvelle version."""
+    proposal = http.api_json("GET", f"/ai/proposals/{proposal_id}", "ai")
+    if proposal["status"] != "pending" or not proposal["base_current"]:
+        raise http.APIError(409, ["La proposition ou son modèle de départ a changé."])
+    return _editor(
+        proposal["document"], http.api_json("GET", _OPERATIONS_ENDPOINT), True,
+        base_version=proposal["base_version"], source_version=proposal["base_version"],
+        proposal_id=str(proposal_id), notice=proposal["explanation"],
+    )
+
+
+@blueprint.post("/models/proposals/<uuid:proposal_id>/reject")
+def reject_proposal(proposal_id: UUID) -> Response:
+    """Rejette une proposition sans modifier le modèle."""
+    proposal = http.api_json("POST", f"/ai/proposals/{proposal_id}/reject", "ai")
+    return http.redirect(".proposals", id=proposal["model_id"])
+
+
 def _archive_autonomous(doc: dict[str, Any]) -> None:
     info = doc["model"]
     if info["archived"] or info["status"] != "AUTONOMOUS":
@@ -177,6 +227,7 @@ def submit_model() -> str | Response:
     step = int(draft.get("step", 0))
     base_version = draft.get("base_version")
     source_version = draft.get("source_version")
+    proposal_id = draft.get("proposal_id")
     action = request.form.get("editor_action", "")
     if _read_only(previous, editing, base_version):
         return _submit_read_only(previous, operations, step, action)
@@ -189,14 +240,33 @@ def submit_model() -> str | Response:
     target = _target(action, step)
     if target is not None:
         return _editor(doc, operations, editing, target, step, base_version=base_version,
-                       source_version=source_version)
+                       source_version=source_version, proposal_id=proposal_id)
+    if action == "ai_create" and not editing:
+        try:
+            samples = json.loads(request.form.get("ai_samples", ""))
+        except ValueError as error:
+            raise http.APIError(400, ["Sélectionnez les deux fichiers pour l'IA."]) from error
+        try:
+            result = http.api_json(
+                "POST", "/ai/creation", "ai", json={"document": doc, "samples": samples},
+            )
+        except http.APIError as error:
+            return _editor(doc, operations, False, step, errors=error.details)
+        if result["warning"] is not None:
+            return _editor(doc, operations, False, step, errors=[result["warning"]["message"]])
+        return _editor(
+            result["proposal"]["document"], operations, False,
+            notice=result["proposal"]["explanation"],
+        )
     if action not in ("validate", "save"):
         return _editor(doc, operations, editing, step, base_version=base_version,
-                       source_version=source_version)
+                       source_version=source_version, proposal_id=proposal_id)
     try:
         _validate(doc, editing)
         if base_version is not None:
             params: dict[str, str | bool] = {"base_version": base_version}
+            if proposal_id is not None:
+                params["proposal_id"] = proposal_id
             if action == "validate":
                 params["dry_run"] = True
             http.api_json("PUT", _MODEL_ENDPOINT, params=params, json=doc)
@@ -214,7 +284,9 @@ def submit_model() -> str | Response:
             step,
             base_version=base_version,
             source_version=source_version,
+            proposal_id=proposal_id,
             errors=error.details,
         )
     return _editor(doc, operations, editing, step, base_version=base_version,
-                   source_version=source_version, notice="Le modèle est valide.")
+                   source_version=source_version, proposal_id=proposal_id,
+                   notice="Le modèle est valide.")
