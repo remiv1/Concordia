@@ -43,6 +43,16 @@ def test_convert_supported_formats(
     assert convert_input(format_file=format_file, data=data) == expected
 
 
+@pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"])
+def test_convert_csv_with_or_without_bom(bom: bytes) -> None:
+    """Vérifie les colonnes et valeurs CSV avec ou sans BOM UTF-8."""
+    data = bom + "ecriture_id,libellé\nEC-0010,Café\n".encode("utf-8")
+
+    assert convert_input(format_file="csv", data=data) == [
+        {"ecriture_id": "EC-0010", "libellé": "Café"}
+    ]
+
+
 @pytest.mark.parametrize(
     ("format_file", "data", "exception"),
     [

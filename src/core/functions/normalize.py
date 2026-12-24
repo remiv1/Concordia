@@ -105,7 +105,7 @@ def _from_json(data: bytes) -> Dataset:
 
 def _from_csv(data: bytes) -> Dataset:
     """Normalise les données pour le format CSV."""
-    text = data.decode("utf-8")
+    text = data.decode("utf-8-sig")
     raw = list(csv.DictReader(StringIO(text)))
     return _validate_dataset(raw)
 
